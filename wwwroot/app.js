@@ -30,13 +30,14 @@ const pages = {
   jobs: ["İlanlar", "briefcase-business"],
   people: ["Adaylar", "users"],
   calendar: ["Mülakatlar", "calendar-days"],
+  compare: ["Karşılaştır", "columns-2"],
   users: ["Kullanıcılar", "shield-check"],
 };
 const roles = {
   Admin: "Kullanıcıları ve tüm işe alım süreçlerini yönetir.",
   HR: "İlanları, başvuruları ve mülakatları yönetir.",
   Interviewer:
-    "Kendisine atanan mülakatları görür, tamamlar ve geri bildirim yazar.",
+    "Kendisine atanan mülakatları tamamlar, puanlar ve geri bildirim yazar.",
 };
 const isAdmin = () => data?.user.role === "Admin";
 const isInterviewer = () => data?.user.role === "Interviewer";
@@ -53,6 +54,8 @@ const date = (value, opts = { day: "numeric", month: "short" }) =>
     ...opts,
   });
 const time = (value) => date(value, { hour: "2-digit", minute: "2-digit" });
+// Skill identity preserves accents. Free-text search also matches plain ASCII.
+const skillKey = (s) => s.normalize().replace(/[İı]/g, "I").toLowerCase();
 const fold = (s) =>
   s
     .toLocaleLowerCase("tr-TR")
@@ -99,6 +102,7 @@ let sessionVersion = 0;
 function lock() {
   sessionVersion++;
   candidateFilters.reset();
+  candidateComparison.reset();
   $("modal").close();
   $("modal").replaceChildren();
   $("login").hidden = false;
@@ -206,6 +210,7 @@ function go(page, job = "", filter = "") {
   $("modal").close();
   view = page;
   candidateFilters.reset();
+  candidateComparison.reset();
   jobFilter = String(job);
   stateFilter = filter;
   search = "";
@@ -230,13 +235,20 @@ function render() {
   <div class="tools">${isInterviewer() ? "" : button("find", icon("search") + "<kbd>Ctrl K</kbd>", "quick", "Ara")}
   ${button("refresh", icon("refresh-cw"), "bare", "Yenile")}
   ${button("account", initials(data.user.fullName), "team", "Hesabım · " + data.user.fullName + " · " + data.user.role)}${button("out", icon("log-out"), "bare", "Çıkış yap")}</div>`;
-  $("title").textContent = view === "home" ? "İşe alım özeti" : title;
+  $("title").textContent =
+    view === "home"
+      ? "İşe alım özeti"
+      : view === "compare"
+        ? "Aday karşılaştırma"
+        : title;
   $("sub").innerHTML =
     view === "home"
       ? icon("calendar-days", 15) + date(Date.now(), { dateStyle: "full" })
       : {
           jobs: "Pozisyonları ve başvuru dağılımlarını inceleyin.",
           people: "Her başvurunun aşamasını ve notlarını takip edin.",
+          compare:
+            "Aynı ilana başvuran 2–4 adayın mülakat sonuçlarını inceleyin.",
           calendar: isInterviewer()
             ? "Size atanan mülakatlar Türkiye saatiyle gösterilir."
             : "Tüm saatler Türkiye saatiyle gösterilir.",
@@ -257,6 +269,7 @@ function render() {
     home: newApp + newJob,
     jobs: newJob,
     people: plan + newApp,
+    compare: "",
     calendar: isInterviewer() ? "" : plan,
     users: button(
       "newUser",
@@ -268,6 +281,7 @@ function render() {
     dashboard();
     return;
   }
+  if (view === "compare") return candidateComparison.render();
   const filters = {
     jobs: { open: "Açık", closed: "Kapalı" },
     people: { active: "Aktif", ...stages },
@@ -545,7 +559,7 @@ function agenda(label, rows) {
           ) => `<div class="meeting">${button("profile:" + i.applicationId, avatar(i.app.person) + info(i.app.person.name, i.app.job.title), "flex bare")}
   ${info(date(i.startsAt, { day: "numeric", month: "long", year: "numeric" }), time(i.startsAt) + " · " + i.minutes + " dk")}
   ${info(i.interviewer, i.location)}${tag(i.status)}
-  <div class="flex">${meetingActions(i)}</div></div>`,
+  <div class="flex">${meetingActions(i)}${evaluationAction(i)}</div></div>`,
         )
         .join("")}</div>`
     : "";

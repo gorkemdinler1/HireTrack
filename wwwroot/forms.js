@@ -124,6 +124,7 @@ function timeline(events) {
     note: "sticky-note",
     interview: "calendar-clock",
     feedback: "clipboard-pen-line",
+    evaluation: "target",
   };
   return `<div class="timeline">${events.map((e) => `<div>${icon(symbols[e.kind] || "info", 16)}${info(e.text, date(e.createdAt, { dateStyle: "medium", timeStyle: "short" }))}</div>`).join("")}</div>`;
 }
@@ -142,6 +143,7 @@ function profileView(id) {
       ${candidateSkills(c, true)}
       <h3 class="section">${esc(a.job.title)}</h3><p class="copy">${esc(a.job.description)}</p>
       ${assigned.map((i) => `<div class="compact"><div class="flex">${icon("calendar-clock")}${info(date(i.startsAt) + " · " + time(i.startsAt) + " · " + i.minutes + " dk", i.location)}</div>${tag(i.status)}${meetingActions(i)}</div>`).join("")}
+      ${evaluationSummary(a)}
       <h3 class="section">Geri bildirimlerim</h3>
       ${events.length ? timeline(events) : "<p>Mülakat başladığında geri bildirim ekleyebilirsiniz.</p>"}
     `,
@@ -157,9 +159,13 @@ function profileView(id) {
   <p class="contact">${esc([c.email, c.phone, c.source].filter(Boolean).join(" · "))}</p>
   ${candidateSkills(c)}
   ${resumeCard(c.resume)}
-  ${button("posting:" + a.jobId, icon("briefcase-business") + esc(a.job.title) + icon("arrow-up-right", 16), "link")}
+  <div class="profileLinks">
+    ${button("posting:" + a.jobId, icon("briefcase-business") + esc(a.job.title) + icon("arrow-up-right", 16), "link")}
+    ${view === "compare" ? "" : button("compare:" + a.id, icon("columns-2", 16) + "Karşılaştır", "link")}
+  </div>
   ${active(a) ? `<div class="steps"><select id="stage" aria-label="Aşama">${options(Object.entries(stages), a.stage)}</select>${button("move:" + a.id, "Güncelle", "primary")}${button("plan:" + a.id, icon("calendar-plus", 16) + "Mülakat planla")}</div>` : ""}
   ${sessions.map((i) => `<div class="flex compact">${icon("calendar-clock", 22)}${info(date(i.startsAt) + " · " + time(i.startsAt) + " · " + i.minutes + " dk", i.interviewer + " · " + i.location)}${meetingActions(i)}</div>`).join("")}
+  ${evaluationSummary(a)}
   <form id="note" class="flex"><input name="text" aria-label="Not" placeholder="Başvuruya not ekle…" required maxlength="1500"><button>Not ekle</button></form>
   <h3>İşlem geçmişi</h3>
   ${timeline(events)}`,
@@ -506,6 +512,14 @@ document.addEventListener("click", async (e) => {
       case "assign":
         assign(id);
         break;
+      case "evaluate":
+        openEvaluation(Number(id));
+        break;
+      case "compare": {
+        const a = byId(data.applications, id);
+        candidateComparison.start(a.jobId, a.id);
+        break;
+      }
       case "feedback":
         feedback(id);
         break;

@@ -135,13 +135,13 @@ function editCandidateSkills(c, back) {
   const input = $("skillInput"),
     error = $("error"),
     saveButton = $("saveSkills");
-  const key = (s) => s.normalize().replace(/[İı]/g, "I").toLowerCase();
   function suggest() {
     const q = fold(input.value.trim());
     const suggestions = all
       .filter(
         (skill) =>
-          !skills.some((s) => key(s) === key(skill)) && fold(skill).includes(q),
+          !skills.some((s) => skillKey(s) === skillKey(skill)) &&
+          fold(skill).includes(q),
       )
       .slice(0, 6);
     $("cvSuggestions").innerHTML = suggestions
@@ -180,7 +180,7 @@ function editCandidateSkills(c, back) {
       .filter(Boolean);
     const merged = [...skills];
     for (const s of pending)
-      if (!merged.some((tag) => key(tag) === key(s))) merged.push(s);
+      if (!merged.some((tag) => skillKey(tag) === skillKey(s))) merged.push(s);
     if (merged.length > 20 || merged.some((s) => s.length > 40)) {
       error.textContent =
         "En fazla 20 etiket ekleyebilirsiniz. Her etiket 40 karakteri aşmamalı.";

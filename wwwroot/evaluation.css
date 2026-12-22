@@ -1,0 +1,243 @@
+.evaluationSummary {
+  margin-top: 18px;
+}
+.evaluationRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
+  margin-top: 9px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.evaluationRow .info {
+  flex: 1 1 138px;
+}
+.evaluationAction {
+  color: #5240bc;
+  border: 1px solid #e5e0ff;
+  background: #f3f1ff;
+  font-size: 12px;
+  gap: 6px;
+  padding: 7px 10px;
+  min-height: 34px;
+}
+.evaluationAction:hover {
+  background: #e9e5ff;
+}
+.meeting > .flex:last-child button.evaluationAction {
+  width: auto;
+}
+.meeting .evaluationAction[aria-label="Değerlendir"] svg {
+  display: none;
+}
+
+dialog.evaluationDialog {
+  width: min(842px, 94vw);
+}
+.reviewHeading {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px 12px;
+}
+.reviewHeading .info strong {
+  font-size: 17px;
+}
+.reviewHeading .avatar {
+  height: 44px;
+  width: 44px;
+  font-size: 15px;
+}
+.reviewHeading > small {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  overflow-wrap: anywhere;
+  margin-left: 54px;
+}
+.technicalResult {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  display: grid;
+  gap: 4px;
+  padding: 10px 22px;
+  border-radius: 13px;
+  text-align: center;
+  color: #4e3ab5;
+  background: #f2efff;
+  font-size: 12px;
+  font-weight: 700;
+}
+#technicalScore {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.7px;
+  font-variant-numeric: tabular-nums;
+}
+.reviewRatings {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 354px), 1fr));
+  align-items: start;
+}
+.reviewRatings section {
+  padding: 16px 16px 6px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+}
+.reviewRatings h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.reviewRatings h3 svg {
+  color: var(--purple);
+}
+.reviewRatings p,
+.reviewLegend {
+  font-size: 12px;
+}
+.reviewRatings p {
+  margin: 5px 0 8px;
+}
+.ratingRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 0;
+  min-height: 48px;
+  font-size: 13px;
+  font-weight: 650;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 76px;
+}
+.ratingRow > span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.ratingRow meter {
+  width: 38%;
+  height: 16px;
+}
+.ratingRow meter::-webkit-meter-optimum-value {
+  background: var(--purple);
+}
+.ratingButtons {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.ratingButtons label {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  cursor: pointer;
+}
+.ratingButtons span {
+  display: grid;
+  place-content: center;
+  border-radius: 8px;
+  color: #4e5870;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.ratingButtons input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  scroll-margin-top: 92px;
+}
+.ratingButtons label:hover span {
+  border-color: #a798fa;
+}
+.ratingButtons input:checked + span {
+  background: var(--purple);
+  color: white;
+  border-color: var(--purple);
+}
+.ratingButtons input:focus-visible + span {
+  outline: 2px solid #8978e9;
+  outline-offset: 1px;
+}
+.ratingButtons [data-clear] {
+  color: var(--soft);
+  padding: 4px;
+}
+.ratingButtons:not(:has(:checked)) [data-clear] {
+  visibility: hidden;
+}
+.reviewLegend {
+  margin-top: -6px;
+  text-align: center;
+}
+#evaluationForm .end {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+#evaluationForm .end small {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+#evaluationForm textarea,
+.reviewNote {
+  line-height: 1.6;
+  scroll-margin-top: 98px;
+}
+.reviewNote {
+  color: #43506b;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+@media (max-width: 600px) {
+  .reviewHeading > small {
+    grid-column: 1/-1;
+    margin-left: 0;
+  }
+  .technicalResult {
+    grid-row: 1;
+    padding: 7px 12px;
+  }
+  .reviewHeading .avatar {
+    width: 34px;
+    height: 34px;
+    font-size: 13px;
+  }
+  .reviewHeading .info strong {
+    font-size: 15px;
+  }
+  #evaluationForm .end {
+    flex-wrap: wrap;
+  }
+  #evaluationForm .end small {
+    flex-basis: 100%;
+  }
+  .reviewRatings section {
+    padding-inline: 12px;
+  }
+  .ratingRow {
+    flex-wrap: wrap;
+  }
+  .ratingRow > span {
+    flex-basis: 98px;
+  }
+  .evaluationRow .info {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 438px) {
+  .ratingButtons {
+    width: 100%;
+  }
+  .ratingButtons label {
+    flex: 1;
+    height: 36px;
+  }
+}

@@ -938,9 +938,6 @@ fieldset {
   .wrap {
     width: 95%;
   }
-  nav button {
-    padding-inline: 11px;
-  }
   .stat {
     padding: 18px 14px;
     gap: 10px;
@@ -1382,19 +1379,6 @@ button.unassigned {
 .compact > .flex {
   flex: 1 1 185px;
 }
-@media (max-width: 1150px) {
-  nav button {
-    padding-inline: 8px;
-  }
-}
-@media (min-width: 961px) and (max-width: 1040px) {
-  header nav button {
-    font-size: 12px;
-  }
-  .tools {
-    gap: 4px;
-  }
-}
 @media (max-width: 830px) {
   .roleCards {
     gap: 10px;
@@ -1458,11 +1442,6 @@ button.unassigned {
   }
 }
 @media (max-width: 420px) {
-  nav button {
-    font-size: 10px;
-    letter-spacing: -0.2px;
-    padding-inline: 0;
-  }
   #top .tools {
     gap: 3px;
   }
@@ -1477,14 +1456,51 @@ button.unassigned {
   }
 }
 @media (max-width: 360px) {
-  nav button {
-    font-size: 9px;
-    letter-spacing: -0.25px;
-  }
   .tools button:not(.team) {
     padding-inline: 4px;
   }
   .body {
     padding-inline: 14px;
+  }
+}
+
+.profileLinks {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+}
+.profileLinks button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: left;
+}
+@media (min-width: 961px) and (max-width: 1220px) {
+  nav button {
+    padding-inline: 8px;
+    gap: 5px;
+  }
+  .tools {
+    gap: 4px;
+  }
+}
+@media (min-width: 961px) and (max-width: 1060px) {
+  header nav button {
+    font-size: 12px;
+  }
+}
+@media (min-width: 721px) and (max-width: 960px) {
+  nav button {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 460px) {
+  nav button {
+    padding-inline: 0;
+    font-size: clamp(8px, 2.45vw, 11px);
+    letter-spacing: -0.2px;
   }
 }
