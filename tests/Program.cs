@@ -22,6 +22,7 @@ try
     var currentStage = await CheckConcurrentMove(application);
     await CheckCalendar(application, samePerson, colleague, currentStage);
     await MailChecks.Run(origin, admin, firstJob, run);
+    await AnalyticsChecks.Run(origin, admin, run);
     using var beforeLogout = admin.CopySession();
     await admin.Send(Delete, "session", null, NoContent);
     await beforeLogout.Send(Get, "workspace", null, Unauthorized);

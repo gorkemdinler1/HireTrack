@@ -1,5 +1,6 @@
 """UI regression tests. Run on a fresh HireTrack demo, never against real applicant data."""
 
+import csv
 import json
 import os
 import secrets
@@ -352,6 +353,87 @@ with sync_playwright() as p:
             "PASS scoring, revision, profile draft and comparison from a candidate profile"
         )
 
+    def check_analytics():
+        nav("analytics")
+        total = page.locator('[data-metric="applications"] b')
+        duration = page.locator('[data-metric="averageDays"]')
+        expect(total).to_have_text("45")
+        expect(page.locator('[data-metric="hireRate"] b')).to_have_text("%6,7")
+        expect(duration).to_contain_text("12,3 gün")
+        expect(duration).to_contain_text("Medyan 12 gün")
+        rows = page.locator("#reportTable tbody tr")
+        expect(rows).to_have_count(5)
+        expect(rows.first).to_contain_text("Mühendislik")
+        expect(rows.first.locator("[data-field=applications]")).to_have_text("19")
+        page.mouse.move(1, 1)
+        capture("analytics")
+        page.click("#metricHelp")
+        expect(page.locator(".analyticsHelp")).to_contain_text("24 saatlik")
+        action("close")
+        page.select_option("#trendMode", "total")
+        page.locator("#trendPlot").press("End")
+        expect(page.locator("#trendPlot")).to_have_attribute("aria-valuemax", "29")
+        expect(page.locator("#trendTooltip")).to_contain_text("45")
+        page.locator("#trendPlot").press("ArrowLeft")
+        expect(page.locator("#trendPlot")).to_have_attribute("aria-valuenow", "28")
+        page.select_option("#funnelMode", "step")
+        hired = page.locator("[data-milestone=hired]")
+        expect(hired).to_contain_text("3 / 7")
+        expect(hired).to_contain_text("%42,9")
+        page.click("[data-sort=hireRate]")
+        expect(rows.first).to_contain_text("Kalite")
+        page.click("[data-group=sources]")
+        expect(rows).to_have_count(4)
+        expect(rows.filter(has_text="LinkedIn")).to_have_count(1)
+        page.click("[data-group=departments]")
+        rows.filter(has_text="Mühendislik").get_by_role("button").click()
+        expect(total).to_have_text("19")
+        expect(duration).to_contain_text("9 gün")
+        with page.expect_download() as result:
+            page.click("#reportCsv")
+        with result.value.path().open(encoding="utf-8-sig", newline="") as f:
+            report = list(csv.DictReader(f, delimiter=";"))
+        assert all(r["Departman filtresi"] == "Mühendislik" for r in report)
+        (dept,) = [r for r in report if r["Kırılım"] == "Departman"]
+        assert dept["Başvuru"] == "19" and dept["Dönüşüm (%)"] == "5,3"
+        assert sum(int(r["Başvuru"]) for r in report if r["Kırılım"] == "Kaynak") == 19
+        print(
+            "PASS analytics KPIs, stage conversion, keyboard chart, sorting and scoped CSV download"
+        )
+
+        page.select_option("#reportDepartment", "")
+        expect(total).to_have_text("45")
+        for width in (1280, 1024, 861, 768, 390, 320):
+            check_width(width)
+            assert page.locator("#top").evaluate(
+                "d => d.scrollWidth <= d.clientWidth + 1"
+            )
+            assert page.locator("#reportTable").evaluate(
+                "d => d.scrollWidth <= d.clientWidth + 1"
+            )
+        page.select_option("#mobileSort", "applications:-1")
+        expect(rows.first).to_contain_text("Mühendislik")
+        page.click("#reportDates")
+        page.click("[data-length='7']")
+        page.click("#reportPeriod .primary")
+        expect(page.locator("#trendPlot")).to_have_attribute("aria-valuemax", "6")
+        expect(duration.locator("b")).to_have_text("—")
+        page.click("#reportDates")
+        page.fill("#reportFrom", "2024-03-01")
+        page.fill("#reportTo", "2024-02-29")
+        page.click("#reportPeriod .primary")
+        expect(page.locator("#error")).to_contain_text("sonra olamaz")
+        page.fill("#reportFrom", "2024-02-29")
+        page.click("#reportPeriod .primary")
+        expect(page.locator(".reportEmpty")).to_contain_text("başvuru bulunamadı")
+        expect(page.locator("#reportCsv")).to_be_disabled()
+        page.click("#reportReset")
+        expect(total).to_have_text("45")
+        page.set_viewport_size({"width": 1440, "height": 960})
+        print(
+            "PASS analytics mobile controls, date range validation, missing durations and empty results"
+        )
+
     login("admin", os.environ["HireTrack__AdminPassword"])
     expect(page.locator(".stat")).to_have_count(4)
     workspace = page.request.get("http://127.0.0.1:5080/api/workspace").json()
@@ -386,6 +468,7 @@ with sync_playwright() as p:
         check_width(w)
     capture("mobile")
     page.set_viewport_size({"width": 1440, "height": 960})
+    check_analytics()
     nav("people")
     expect(page.locator(".person")).to_have_count(45)
     capture("pipeline", False)
@@ -493,7 +576,7 @@ with sync_playwright() as p:
     expect(page.locator(".meeting")).to_contain_text("Ela Koral")
     expect(
         page.locator(
-            '[data-do="go:users"], [data-do^="notifications"], [data-do="go:compare"], [data-do^="evaluate:"], [data-do="go:jobs"], [data-do="go:people"], [data-do="plan"], [data-do^="assign:"], [data-do^="cancel:"]'
+            '[data-do="go:users"], [data-do="go:analytics"], [data-do^="notifications"], [data-do="go:compare"], [data-do^="evaluate:"], [data-do="go:jobs"], [data-do="go:people"], [data-do="plan"], [data-do^="assign:"], [data-do^="cancel:"]'
         )
     ).to_have_count(0)
     check_width(390)
@@ -528,6 +611,8 @@ with sync_playwright() as p:
     login("deniz.arslan", hr_password)
     expect(page.locator(".stat")).to_have_count(4)
     expect(page.locator('[data-do="go:users"]')).to_have_count(0)
+    nav("analytics")
+    expect(page.locator('[data-metric="applications"] b')).to_have_text("46")
     nav("compare")
     expect(page.locator("#compareTable")).to_contain_text("Gizem Yavuz")
     nav("calendar")
