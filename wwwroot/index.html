@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#191930" />
+    <title>HireTrack · İşe alım</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/app.css" />
+    <script defer src="/app.js"></script>
+    <script defer src="/forms.js"></script>
+  </head>
+  <body>
+    <section id="login" hidden>
+      <form id="access">
+        <div class="brand"><img src="/mark.svg" alt="" /> HireTrack</div>
+        <h1>Çalışma alanına giriş</h1>
+        <p>İlanlarınızı, adaylarınızı ve mülakatlarınızı yönetin.</p>
+        <label
+          >Çalışma alanı parolası<input
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+        /></label>
+        <p role="alert"></p>
+        <button class="primary">Giriş yap</button>
+      </form>
+    </section>
+    <div id="shell" hidden>
+      <header><div class="wrap" id="top"></div></header>
+      <main class="wrap">
+        <div class="heading">
+          <div>
+            <h1 id="title"></h1>
+            <p id="sub"></p>
+          </div>
+          <div id="actions"></div>
+        </div>
+        <div id="content"></div>
+      </main>
+    </div>
+    <dialog aria-labelledby="modalTitle" id="modal"></dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>
