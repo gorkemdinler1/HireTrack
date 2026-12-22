@@ -1,0 +1,325 @@
+#auditFilters {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 1fr 146px 146px 1.45fr auto;
+  align-items: end;
+  padding: 18px 20px;
+  margin-bottom: 18px;
+  gap: 12px;
+}
+#auditFilters label {
+  color: #535d76;
+  font-size: 12px;
+  min-width: 0;
+}
+#auditFilters input,
+#auditFilters select {
+  color: var(--ink);
+  font-size: 13px;
+  width: 100%;
+  padding: 8px 10px;
+}
+#auditFilters [type="date"] {
+  font-variant-numeric: tabular-nums;
+}
+.auditButtons,
+#auditPager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.auditButtons button,
+#auditPager button {
+  font-size: 13px;
+  padding: 9px 12px;
+}
+#auditReset {
+  padding: 10px;
+  width: 42px;
+  flex-shrink: 0;
+}
+#auditWarning {
+  color: #b1274f;
+  grid-column: 1/-1;
+}
+#auditResults {
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+#auditResults .cardTitle {
+  padding: 18px 22px;
+  flex-wrap: wrap;
+}
+.auditColumns,
+.auditRow {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.4fr)
+    110px 112px 16px;
+  gap: 18px;
+  align-items: center;
+  text-align: left;
+  padding: 14px 22px;
+  border: none;
+  border-radius: 0;
+  border-top: 1px solid #edf0f5;
+  width: 100%;
+}
+.auditColumns {
+  background: #f7f8fc;
+  font-size: 12px;
+  font-weight: 650;
+  color: #606b82;
+  padding-block: 12px;
+}
+.auditRow:hover {
+  border-color: #e8e7f5;
+  background: #f9f8ff;
+}
+.auditRow:focus-visible {
+  outline-offset: -3px;
+}
+.auditRow .tile {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+.auditRow .info strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+.auditRow > svg {
+  color: #8790a9;
+}
+.auditAction,
+.auditActor,
+.auditTarget {
+  min-width: 0;
+}
+.auditRow .auditTarget small {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.auditBadge[data-result="success"] {
+  --tone: #1cb58a;
+  --tint: #e4f8f0;
+  --text: #087256;
+}
+.auditBadge[data-result="denied"] {
+  --tone: #f09a30;
+  --tint: #fff1de;
+  --text: #8a5013;
+}
+.auditBadge[data-result="failed"] {
+  --tone: #d44d74;
+  --tint: #fde9ef;
+  --text: #af2c53;
+}
+#auditPager {
+  justify-content: flex-end;
+  padding: 14px 22px;
+  border-top: 1px solid var(--line);
+}
+#auditPager button {
+  min-height: 34px;
+  padding: 7px 10px;
+  gap: 5px;
+}
+#auditPager button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+#auditPage {
+  font-size: 12px;
+  font-weight: 650;
+  padding-inline: 6px;
+  color: #53617c;
+}
+#auditRetry {
+  margin: 24px auto;
+}
+#auditDetails .flex {
+  justify-content: space-between;
+}
+#auditDetails dl {
+  margin: 18px 0;
+}
+#auditDetails dl > div {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 11px 0;
+  font-size: 13px;
+}
+#auditDetails dl > div:last-child {
+  border-bottom: 1px solid var(--line);
+}
+#auditDetails dt {
+  color: var(--soft);
+  font-weight: 600;
+}
+#auditDetails dd {
+  margin: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+#auditTraceValue {
+  font:
+    13px ui-monospace,
+    monospace;
+  background: var(--bg);
+  width: 100%;
+}
+#auditDetails .auditButtons {
+  margin-top: 14px;
+  justify-content: end;
+  flex-wrap: wrap;
+}
+#auditCopyStatus:not(:empty) {
+  margin-top: 12px;
+}
+@media (max-width: 1220px) {
+  #auditFilters {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  }
+  #auditFilters .auditButtons {
+    grid-column: 4;
+    grid-row: 1/3;
+  }
+  .auditRow,
+  .auditColumns {
+    gap: 12px;
+    padding-inline: 16px;
+  }
+}
+@media (max-width: 930px) {
+  #auditFilters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #auditFilters .auditButtons {
+    grid-column: 1/-1;
+    grid-row: auto;
+    justify-content: end;
+  }
+  .auditColumns,
+  .auditRow {
+    grid-template-columns:
+      minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr)
+      105px 100px 16px;
+  }
+}
+@media (max-width: 760px) {
+  .auditColumns {
+    display: none;
+  }
+  .auditRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "action badge" "actor stamp" "target target";
+    gap: 12px;
+    white-space: normal;
+    padding: 16px;
+    border-color: var(--line);
+  }
+  .auditAction {
+    grid-area: action;
+  }
+  .auditBadge {
+    grid-area: badge;
+    justify-self: end;
+  }
+  .auditRow time {
+    grid-area: stamp;
+  }
+  .auditRow time .info {
+    text-align: right;
+  }
+  .auditActor {
+    grid-area: actor;
+  }
+  .auditTarget {
+    grid-area: target;
+  }
+  .auditTarget .info {
+    gap: 4px;
+  }
+  .auditTarget :is(strong, small) {
+    font-size: 12px;
+  }
+  .auditRow > svg {
+    display: none;
+  }
+  #auditPager {
+    justify-content: space-between;
+    padding: 12px 14px;
+    gap: 4px;
+  }
+  #auditResults .cardTitle {
+    padding: 16px;
+  }
+}
+@media (max-width: 620px) {
+  #auditFilters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 14px;
+    gap: 12px 9px;
+  }
+  #auditFilters label:nth-child(3) {
+    grid-column: 1/-1;
+  }
+  #auditFilters label:nth-child(6) {
+    grid-column: 1/-1;
+  }
+  #auditFilters .auditButtons .primary {
+    flex: 1;
+  }
+  #auditFilters input,
+  #auditFilters select {
+    font-size: 12px;
+    padding: 8px;
+  }
+  #auditResults .cardTitle {
+    gap: 5px;
+  }
+  #auditPager button {
+    font-size: 12px;
+  }
+}
+@media (max-width: 390px) {
+  .auditRow {
+    gap: 9px;
+    padding: 14px;
+  }
+  .auditRow .tile {
+    display: none;
+  }
+  .auditRow .auditBadge {
+    font-size: 11px;
+    padding: 4px 7px;
+  }
+  #auditPage {
+    padding: 0;
+  }
+  #auditDetails dl > div {
+    grid-template-columns: 85px minmax(0, 1fr);
+    font-size: 12px;
+  }
+  #auditDetails .auditButtons button {
+    width: 100%;
+  }
+  #auditTraceValue {
+    font-size: 11px;
+    padding: 8px;
+  }
+  #actions:has([data-do="go:audit"]) {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  #actions:has([data-do="go:audit"]) button {
+    flex: 1;
+    font-size: 12px;
+    padding: 9px 8px;
+    gap: 5px;
+  }
+}

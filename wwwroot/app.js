@@ -43,7 +43,9 @@ const roles = {
 const isAdmin = () => data?.user.role === "Admin";
 const isInterviewer = () => data?.user.role === "Interviewer";
 const availablePage = (id) =>
-  isInterviewer() ? id === "calendar" : id !== "users" || isAdmin();
+  isInterviewer()
+    ? id === "calendar"
+    : !["users", "audit"].includes(id) || isAdmin();
 const active = (a) => !["hired", "rejected"].includes(a.stage);
 const tag = (s) =>
   `<span class="tag ${s}">${stages[s] || modes[s] || (s === "open" ? "Açık" : "Kapalı")}</span>`;
@@ -105,6 +107,7 @@ function lock() {
   candidateFilters.reset();
   candidateComparison.reset();
   hiringAnalytics.reset();
+  auditHistory.reset();
   $("modal").close();
   $("modal").replaceChildren();
   $("login").hidden = false;
@@ -177,6 +180,8 @@ async function api(path, body, method = body ? "POST" : "GET", binary = false) {
     binary && res.ok ? await res.blob() : await res.json().catch(() => null);
   ensureSameSession();
   if (res.status === 401 && path !== "session") lock();
+  if (!res.ok && res.status >= 500 && result?.traceId)
+    throw new Error(`${result.detail} İz kimliği · ${result.traceId}`);
   if (!res.ok)
     throw new Error(
       result?.detail ||
@@ -214,6 +219,7 @@ function go(page, job = "", filter = "") {
   candidateFilters.reset();
   candidateComparison.reset();
   hiringAnalytics.reset();
+  auditHistory.reset();
   jobFilter = String(job);
   stateFilter = filter;
   search = "";
@@ -224,7 +230,12 @@ function go(page, job = "", filter = "") {
 }
 function render() {
   if (!availablePage(view)) view = isInterviewer() ? "calendar" : "home";
-  const title = isInterviewer() ? "Mülakatlarım" : pages[view][0];
+  const section = view === "audit" ? "users" : view;
+  const title = isInterviewer()
+    ? "Mülakatlarım"
+    : view === "audit"
+      ? "İşlem geçmişi"
+      : pages[view][0];
   document.title = title + " · HireTrack";
   $("top").innerHTML =
     `<a href="/" class="brand"><img src="/mark.svg" alt=""> HireTrack</a><nav>${Object.entries(
@@ -232,7 +243,7 @@ function render() {
     )
       .filter(([id]) => availablePage(id))
       .map(([id, [label, i]]) =>
-        button("go:" + id, icon(i) + label, view === id ? "current" : ""),
+        button("go:" + id, icon(i) + label, section === id ? "current" : ""),
       )
       .join("")}</nav>
   <div class="tools">${isInterviewer() ? "" : button("find", icon("search") + "<kbd>Ctrl K</kbd>", "quick", "Ara")}
@@ -251,6 +262,8 @@ function render() {
       ? icon("calendar-days", 15) + date(Date.now(), { dateStyle: "full" })
       : {
           analytics: "",
+          audit:
+            "Kayıtlar, denetim özelliğinin etkinleştirildiği tarihten itibaren tutulur.",
           jobs: "Pozisyonları ve başvuru dağılımlarını inceleyin.",
           people: "Her başvurunun aşamasını ve notlarını takip edin.",
           compare:
@@ -280,16 +293,16 @@ function render() {
     calendar: isInterviewer()
       ? ""
       : button("notifications", icon("mail") + "E-postalar") + plan,
-    users: button(
-      "newUser",
-      icon("user-round-plus") + "Kullanıcı ekle",
-      "primary",
-    ),
+    audit: `<button id="auditBack" data-do="go:users">${icon("chevron-left", 16)}Kullanıcılara dön</button>`,
+    users:
+      button("go:audit", icon("timeline") + "İşlem geçmişi") +
+      button("newUser", icon("user-round-plus") + "Kullanıcı ekle", "primary"),
   }[view];
   if (view === "home") {
     dashboard();
     return;
   }
+  if (view === "audit") return auditHistory.render();
   if (view === "analytics") return hiringAnalytics.render();
   if (view === "compare") return candidateComparison.render();
   const filters = {
