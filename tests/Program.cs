@@ -21,6 +21,7 @@ try
     await AccessChecks.Run(origin, admin, application, colleague, run);
     var currentStage = await CheckConcurrentMove(application);
     await CheckCalendar(application, samePerson, colleague, currentStage);
+    await MailChecks.Run(origin, admin, firstJob, run);
     using var beforeLogout = admin.CopySession();
     await admin.Send(Delete, "session", null, NoContent);
     await beforeLogout.Send(Get, "workspace", null, Unauthorized);
@@ -40,6 +41,9 @@ async Task CheckAuthentication()
     await admin.Send(Get, "workspace", null, Unauthorized);
     await admin.Send(Post, "session", new { username = "admin", password = "wrong-" + run }, Unauthorized);
     await admin.Login("admin", password, "Admin");
+    var workspace = await admin.Send(Get, "workspace");
+    Check(workspace.TryGetProperty("mailMode", out var mode) && mode.GetString() == "sandbox",
+        "Run the checks against a disposable workspace with Mailpit in sandbox mode.");
     await admin.Send(Post, "jobs", Job("Yetkisiz kayıt"), Forbidden, includeHeader: false);
     Console.WriteLine("PASS password, session cookie and required write header");
 }

@@ -1,11 +1,66 @@
 """UI regression tests. Run on a fresh HireTrack demo, never against real applicant data."""
 
+import json
 import os
 import secrets
 from datetime import UTC, datetime, timedelta, timezone
-from uuid import uuid4
+from email import policy
+from email.parser import BytesParser
+from time import monotonic
+from urllib.request import ProxyHandler, build_opener
 
 from playwright.sync_api import expect, sync_playwright
+
+
+def check_mailbox(day, candidate, reviewer):
+    """Inspect the actual SMTP messages without forwarding HireTrack cookies."""
+    opener = build_opener(ProxyHandler({}))
+
+    def get(path):
+        with opener.open("http://127.0.0.1:8025/api/v1/" + path, timeout=5) as response:
+            return response.read()
+
+    subjects = {
+        candidate: {"Başvurunuz alındı", "Mülakat daveti", "Mülakat iptali"},
+        reviewer: {"Mülakat daveti", "Mülakat iptali"},
+    }
+    calendars = {address: set() for address in subjects}
+    for item in json.loads(get("messages"))["messages"]:
+        addresses = [recipient["Address"] for recipient in item["To"]]
+        if not set(addresses).intersection(subjects):
+            continue
+        (address,) = addresses
+        message = BytesParser(policy=policy.default).parsebytes(
+            get(f"message/{item['ID']}/raw")
+        )
+        title, role = str(message["Subject"]).split(" · ")
+        assert role == "Platform Mühendisi"
+        subjects[address].remove(title)
+        plain = message.get_body(preferencelist=("plain",)).get_content()
+        html = message.get_body(preferencelist=("html",)).get_content()
+        assert title in plain and title in html
+        assert all(a not in plain + html for a in subjects)
+        assert "C# & SQL" not in plain + html
+        if title == "Başvurunuz alındı":
+            assert not list(message.iter_attachments())
+            continue
+        assert "14:15" in plain and "14:15" in html
+        (part,) = message.iter_attachments()
+        assert part.get_filename() == "mulakat.ics"
+        assert part.get_content_type() == "text/calendar"
+        lines = part.get_payload(decode=True).decode().splitlines()
+        assert "DTSTART:" + day.replace("-", "") + "T111500Z" in lines
+        cancel = title == "Mülakat iptali"
+        assert ("METHOD:CANCEL" if cancel else "METHOD:REQUEST") in lines
+        assert ("SEQUENCE:1" if cancel else "SEQUENCE:0") in lines
+        (uid,) = [line for line in lines if line.startswith("UID:")]
+        calendars[address].add(uid)
+    assert not any(subjects.values()), subjects
+    assert all(len(uids) == 1 for uids in calendars.values())
+    assert calendars[candidate] != calendars[reviewer]
+    print(
+        "PASS Mailpit receipts, private recipients and matching iCalendar invitations and cancellations"
+    )
 
 
 def sample_pdf(page):
@@ -299,6 +354,11 @@ with sync_playwright() as p:
 
     login("admin", os.environ["HireTrack__AdminPassword"])
     expect(page.locator(".stat")).to_have_count(4)
+    workspace = page.request.get("http://127.0.0.1:5080/api/workspace").json()
+    if workspace.get("mailMode") != "sandbox":
+        raise RuntimeError(
+            "Run only on a disposable demo with Mailpit in sandbox mode."
+        )
     cookies = session_cookies()
     assert (
         cookies["hiretrack.access"]["httpOnly"]
@@ -346,7 +406,8 @@ with sync_playwright() as p:
     reviewer_password = create_user("elif.kaya", "Elif K.", "Interviewer")
     reviewer = page.locator(".userRow").filter(has_text="elif.kaya")
     reviewer.locator('[data-do^="user:"]').click()
-    fill(fullName=interviewer)
+    reviewer_email = "elif.kaya@example.org"
+    fill(fullName=interviewer, email=reviewer_email)
     submit()
     expect(reviewer).to_contain_text(interviewer)
     expect(page.locator("#modal")).to_be_hidden()
@@ -362,7 +423,7 @@ with sync_playwright() as p:
     submit()
     expect(page.locator("#modalTitle")).to_have_text("Platform Mühendisi")
     page.locator('#modal [data-do^="apply:"]').click()
-    candidate_email = f"{uuid4().hex}@example.org"
+    candidate_email = "ela.koral@example.org"
     fill(name="Ela Koral", email=candidate_email)
     submit()
     expect(page.locator(".identity")).to_contain_text("Ela Koral")
@@ -375,6 +436,7 @@ with sync_playwright() as p:
     expect(page.locator(".timeline")).to_contain_text(note)
     check_document()
     page.locator('#modal [data-do^="plan:"]').click()
+    expect(page.locator("#mailScheduleHint")).to_contain_text("Mailpit")
     day = (datetime.now(UTC) + timedelta(days=12)).date().isoformat()
     fill(day=day, hour="14:15", interviewer="Deneme İK", location="Ankara")
     submit()
@@ -395,6 +457,35 @@ with sync_playwright() as p:
     )
     submit()
     expect(page.locator(".meeting")).to_contain_text(interviewer)
+
+    def wait_for_delivery(count):
+        sent = page.locator(".mailRow[data-status=sent]")
+        deadline = monotonic() + 20
+        while sent.count() < count and monotonic() < deadline:
+            page.wait_for_timeout(300)
+            with page.expect_response("**/api/notifications*"):
+                page.click("#mailRefresh")
+        expect(sent).to_have_count(count)
+
+    page.set_viewport_size({"width": 1440, "height": 960})
+    action("notifications")
+    expect(page.locator("#mailMode")).to_contain_text("Mailpit")
+    expect(page.locator(".mailRow")).to_have_count(7)
+    wait_for_delivery(3)
+    page.mouse.move(1, 1)
+    capture("notifications", False)
+    page.select_option("#mailStatus", "pending")
+    expect(page.locator(".mailRow")).to_have_count(4)
+    page.select_option("#mailKind", "reminder24")
+    expect(page.locator(".mailRow")).to_have_count(2)
+    page.fill("#mailSearch", reviewer_email)
+    expect(page.locator(".mailRow[data-audience=interviewer]")).to_have_count(1)
+    check_width(390)
+    assert page.locator("#modal").evaluate("d => d.scrollWidth <= d.clientWidth")
+    action("close")
+    print(
+        "PASS delivery log, status, recipient and reminder filters on desktop and mobile"
+    )
     logout()
 
     login("elif.kaya", reviewer_password)
@@ -402,7 +493,7 @@ with sync_playwright() as p:
     expect(page.locator(".meeting")).to_contain_text("Ela Koral")
     expect(
         page.locator(
-            '[data-do="go:users"], [data-do="go:compare"], [data-do^="evaluate:"], [data-do="go:jobs"], [data-do="go:people"], [data-do="plan"], [data-do^="assign:"], [data-do^="cancel:"]'
+            '[data-do="go:users"], [data-do^="notifications"], [data-do="go:compare"], [data-do^="evaluate:"], [data-do="go:jobs"], [data-do="go:people"], [data-do="plan"], [data-do^="assign:"], [data-do^="cancel:"]'
         )
     ).to_have_count(0)
     check_width(390)
@@ -413,7 +504,11 @@ with sync_playwright() as p:
     expect(page.locator(".candidateSkill")).to_have_count(4)
     expect(page.locator("#cvOpen, #cvFile, #cvDelete, #editSkills")).to_have_count(0)
     expect(page.locator("#modal")).not_to_contain_text("Ela-Koral-CV.pdf")
-    expect(page.locator("#note, #stage, #modal [data-do^='plan:']")).to_have_count(0)
+    expect(
+        page.locator(
+            "#note, #stage, #modal [data-do^='plan:'], #modal [data-do^='notifications']"
+        )
+    ).to_have_count(0)
     action("close")
     action("account")
     action("password")
@@ -451,6 +546,12 @@ with sync_playwright() as p:
     page.fill("#lookup", "Ela Koral")
     page.press("#lookup", "Enter")
     expect(page.locator(".timeline")).to_contain_text("Mülakat iptal edildi")
+    page.locator('#modal [data-do^="notifications:"]').click()
+    expect(page.locator(".mailRow[data-status=skipped]")).to_have_count(4)
+    expect(page.locator(".mailRow[data-kind=cancellation]")).to_have_count(2)
+    wait_for_delivery(5)
+    check_mailbox(day, candidate_email, reviewer_email)
+    page.click("#mailBack")
     page.click("#cvOpen")
     expect(page.locator("#cvPage")).to_have_attribute("data-page", "1")
     check_width(390)
