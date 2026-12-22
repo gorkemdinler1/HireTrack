@@ -165,6 +165,12 @@ namespace HireTrack.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.PrimitiveCollection<string[]>("Skills")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasDefaultValueSql("ARRAY[]::text[]");
+
                     b.Property<string>("Source")
                         .IsRequired()
                         .HasColumnType("text");
@@ -174,7 +180,10 @@ namespace HireTrack.Migrations
                     b.HasIndex("Email")
                         .IsUnique();
 
-                    b.ToTable("Candidates");
+                    b.ToTable("Candidates", t =>
+                        {
+                            t.HasCheckConstraint("CK_Skills", " cardinality(\"Skills\") <= 20 ");
+                        });
                 });
 
             modelBuilder.Entity("HireTrack.Interview", b =>
@@ -310,6 +319,63 @@ namespace HireTrack.Migrations
                     b.ToTable("RefreshGrants");
                 });
 
+            modelBuilder.Entity("HireTrack.Resume", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("CandidateId")
+                        .HasColumnType("integer");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<int>("Pages")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Size")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UploadedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CandidateId")
+                        .IsUnique();
+
+                    b.ToTable("Resumes", t =>
+                        {
+                            t.HasCheckConstraint("CK_ResumePages", " \"Pages\" BETWEEN 1 AND 10 ");
+
+                            t.HasCheckConstraint("CK_ResumeSize", " \"Size\" = octet_length(\"Content\") AND \"Size\" BETWEEN 1 AND 5242880 ");
+                        });
+                });
+
+            modelBuilder.Entity("HireTrack.ResumePage", b =>
+                {
+                    b.Property<Guid>("ResumeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer");
+
+                    b.Property<byte[]>("Image")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.HasKey("ResumeId", "Number");
+
+                    b.ToTable("ResumePages");
+                });
+
             modelBuilder.Entity("HireTrack.Activity", b =>
                 {
                     b.HasOne("HireTrack.Application", null)
@@ -372,6 +438,24 @@ namespace HireTrack.Migrations
                     b.HasOne("HireTrack.LoginSession", null)
                         .WithMany()
                         .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HireTrack.Resume", b =>
+                {
+                    b.HasOne("HireTrack.Candidate", null)
+                        .WithOne()
+                        .HasForeignKey("HireTrack.Resume", "CandidateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HireTrack.ResumePage", b =>
+                {
+                    b.HasOne("HireTrack.Resume", null)
+                        .WithMany()
+                        .HasForeignKey("ResumeId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
