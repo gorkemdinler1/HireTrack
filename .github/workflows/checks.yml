@@ -18,7 +18,7 @@ jobs:
           python-version: '3.12'
       - name: Generate credentials for this run
         run: |
-          for key in POSTGRES_PASSWORD HireTrack__Password; do
+          for key in POSTGRES_PASSWORD HireTrack__AdminPassword; do
             value=$(openssl rand -hex 24)
             echo "::add-mask::$value"
             echo "$key=$value" >> "$GITHUB_ENV"
