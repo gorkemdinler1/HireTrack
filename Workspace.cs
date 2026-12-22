@@ -38,7 +38,9 @@ public static class Workspace
             jobs = await jobs.OrderByDescending(j => j.CreatedAt).ToListAsync(ct),
             candidates = await candidates.OrderBy(c => c.Name).Select(c => new
             {
-                c.Id, c.Name, c.CurrentRole, c.CreatedAt,
+                c.Id, c.Name, c.CurrentRole, c.CreatedAt, c.Skills,
+                Resume = restricted ? null : db.Resumes.Where(r => r.CandidateId == c.Id)
+                    .Select(r => new { r.Id, r.FileName, r.Size, r.Pages, r.UploadedAt }).SingleOrDefault(),
                 Email = restricted ? "" : c.Email, Phone = restricted ? "" : c.Phone, Source = restricted ? "" : c.Source
             }).ToListAsync(ct),
             applications = await applications.OrderByDescending(a => a.CreatedAt).ToListAsync(ct),

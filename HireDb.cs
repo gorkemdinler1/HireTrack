@@ -22,8 +22,27 @@ public sealed class Candidate
     public string Email { get; set; } = "";
     public string Phone { get; set; } = "";
     public string CurrentRole { get; set; } = "";
+    public string[] Skills { get; set; } = [];
     public string Source { get; set; } = "";
     public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class Resume
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public int CandidateId { get; set; }
+    public required string FileName { get; set; }
+    public int Size { get; set; }
+    public int Pages { get; set; }
+    public DateTimeOffset UploadedAt { get; set; }
+    public required byte[] Content { get; set; }
+}
+
+public sealed class ResumePage
+{
+    public Guid ResumeId { get; set; }
+    public int Number { get; set; }
+    public required byte[] Image { get; set; }
 }
 
 public sealed class Application
@@ -67,6 +86,8 @@ public sealed class HireDb(DbContextOptions<HireDb> options) : DbContext(options
     public DbSet<RefreshGrant> RefreshGrants => Set<RefreshGrant>();
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<Candidate> Candidates => Set<Candidate>();
+    public DbSet<Resume> Resumes => Set<Resume>();
+    public DbSet<ResumePage> ResumePages => Set<ResumePage>();
     public DbSet<Application> Applications => Set<Application>();
     public DbSet<Interview> Interviews => Set<Interview>();
     public DbSet<Activity> Activities => Set<Activity>();
@@ -75,6 +96,18 @@ public sealed class HireDb(DbContextOptions<HireDb> options) : DbContext(options
     {
         IdentityModel.Configure(model);
         model.Entity<Candidate>().HasIndex(c => c.Email).IsUnique();
+        model.Entity<Candidate>().Property(c => c.Skills).HasDefaultValueSql("ARRAY[]::text[]");
+        model.Entity<Candidate>().ToTable(t => t.HasCheckConstraint("CK_Skills", """ cardinality("Skills") <= 20 """));
+        var resumes = model.Entity<Resume>();
+        resumes.HasOne<Candidate>().WithOne().HasForeignKey<Resume>(r => r.CandidateId);
+        resumes.Property(r => r.FileName).HasMaxLength(160);
+        resumes.ToTable(t =>
+        {
+            t.HasCheckConstraint("CK_ResumeSize", """ "Size" = octet_length("Content") AND "Size" BETWEEN 1 AND 5242880 """);
+            t.HasCheckConstraint("CK_ResumePages", """ "Pages" BETWEEN 1 AND 10 """);
+        });
+        model.Entity<ResumePage>().HasKey(p => new { p.ResumeId, p.Number });
+        model.Entity<ResumePage>().HasOne<Resume>().WithMany().HasForeignKey(p => p.ResumeId);
         var applications = model.Entity<Application>();
         applications.HasOne<Job>().WithMany().HasForeignKey(a => a.JobId).OnDelete(DeleteBehavior.Restrict);
         applications.HasOne<Candidate>().WithMany().HasForeignKey(a => a.CandidateId).OnDelete(DeleteBehavior.Restrict);

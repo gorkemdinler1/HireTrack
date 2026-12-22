@@ -44,6 +44,7 @@ public static class Demo
         var profiles = Profiles();
         var candidates = profiles.Select((p, i) => new Candidate
         {
+            Skills = DemoSkills(p.Job, i),
             Name = p.Name, CurrentRole = p.Role, Source = p.Source,
             Email = Email(p.Name), Phone = $"+90 000 000 00 {i + 1:00}",
             CreatedAt = p.DaysAgo == 0
@@ -67,6 +68,16 @@ public static class Demo
             AddHistory(db, profiles[i], applications[i], sessions, i);
         await db.SaveChangesAsync();
     }
+
+    private static string[] DemoSkills(int job, int index) => job switch
+    {
+        0 => ["C#", "ASP.NET Core", index % 2 == 0 ? "PostgreSQL" : "Docker"],
+        1 => ["Figma", index % 2 == 0 ? "Prototipleme" : "UX araştırması"],
+        2 => ["SQL", "Power BI", index % 2 == 0 ? "Python" : "Excel"],
+        3 => ["CRM", index % 2 == 0 ? "İngilizce" : "Müşteri eğitimi"],
+        4 => ["React", "TypeScript", index % 2 == 0 ? "Next.js" : "Figma"],
+        _ => ["Playwright", "CI/CD", "API testi"]
+    };
 
     private static string Email(string name) => name.Replace('İ', 'i').ToLowerInvariant()
         .Replace(' ', '.').Replace('ı', 'i').Replace('ç', 'c').Replace('ğ', 'g')

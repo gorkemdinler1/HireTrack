@@ -2,7 +2,7 @@
 
 [![HireTrack checks](https://github.com/gorkemdinler1/HireTrack/actions/workflows/checks.yml/badge.svg)](https://github.com/gorkemdinler1/HireTrack/actions/workflows/checks.yml)
 
-A Turkish-language applicant tracking system built with **C# · ASP.NET Core 10 · EF Core · PostgreSQL 17**. Personal accounts use JWT authentication, rotating refresh tokens and role-based authorization. A recruiter can open a role, review applications on a Kanban board, schedule interviews and record a hiring decision.
+A Turkish-language applicant tracking system built with **C# · ASP.NET Core 10 · EF Core · PostgreSQL 17**. Personal accounts use JWT authentication, rotating refresh tokens and role-based authorization. Recruiters can shortlist candidates by skill, review PDF résumés, track applications on a Kanban board, schedule interviews and record hiring decisions.
 
 ![Dashboard showing applications over time, the interview agenda and open positions](overview.png)
 
@@ -22,7 +22,8 @@ Sign in at [HireTrack](http://127.0.0.1:5080) as **admin** using the value of `H
 
 **Upgrading from the shared-password release?** Keep your current `POSTGRES_PASSWORD` and database volume. Replace the old `HireTrack__Password` variable with a new, private `HireTrack__AdminPassword` of 12–128 characters. Rebuild with the Compose command above. Existing jobs and interviews are retained. Prior session cookies no longer work. Earlier interviews have a display name only. Assign an account explicitly to grant access.
 
-- Compose binds the app to localhost. Migrations run on startup.
+- Compose binds the app to localhost. Migrations run on startup. To upgrade the JWT release, reuse your existing secrets and volume and run `docker compose up --build -d --wait`. Existing candidates start with empty skill lists and no CV.
+- The Docker image includes Poppler, fonts and util-linux. For a native Linux installation, provide `/usr/bin/pdfinfo`, `/usr/bin/pdftoppm` and `/usr/bin/prlimit`.
 - Demo mode populates an empty workspace with 6 jobs, 45 fictional applicants and 16 interviews. Set `HireTrack__Demo=false` before the first run for an empty workspace. Changing this flag preserves existing data.
 - Stop with `docker compose down`. The named volume retains records.
 
@@ -38,7 +39,7 @@ In **Kullanıcılar → Kullanıcı ekle**, create an HR account and an Intervie
 
 ![Administration screen with role descriptions and account controls](users.png)
 
-All three roles can change their own password. Admins cannot disable or demote themselves. Interviewers cannot see contact information, applicant source, private notes or other reviewers' feedback. PostgreSQL queries enforce assignment scope before serialization. Cancelling or reassigning a meeting removes the previous interviewer's access to that meeting. Review pending assignments when disabling or changing a reviewer's role.
+All three roles can change their own password. Admins cannot disable or demote themselves. Interviewers cannot see contact information, applicant source, CVs, private notes or other reviewers' feedback. They can read the skills of assigned candidates. PostgreSQL queries enforce assignment scope before serialization. Cancelling or reassigning a meeting removes the previous interviewer's access to that meeting. Review pending assignments when disabling or changing a reviewer's role.
 
 ### Session lifecycle
 
@@ -58,10 +59,28 @@ All three roles can change their own password. Admins cannot disable or demote t
 
 Use **Ctrl+K** or **⌘K** to find a candidate or job. The dashboard groups new applications by Istanbul calendar day and shows the next four scheduled interviews. The graph covers 7, 14 or 30 days.
 
+## Candidate profiles and shortlisting
+
+**Admin and HR** can open a candidate in **Adaylar** and select **Yetenek ekle**. Enter a skill with Enter, paste a comma-separated list or pick a suggestion. The profile holds up to 20 distinct tags, each up to 40 characters. A person's skills and current CV appear across all their applications.
+
+In **Adaylar → Filtreler**, choose **C#** and **PostgreSQL** with **Tümü** to require both skills. **En az biri** matches either one. Combine this with job, stage, application source, CV availability and an inclusive application date range in Türkiye time. Sort by application date, name or last application update. The board and list keep the same filters. The counter counts applications, so one candidate can appear under several jobs.
+
+![Shortlist of applications matching both selected skills](filters.png)
+
+Use **CV yükle** to attach one unencrypted PDF up to 5 MiB and 10 pages. Choose **Görüntüle** to turn pages and zoom, or **İndir** to download the original. Replacing or deleting the CV affects every application by that candidate. The demo uses fictional data and includes no preloaded CV files.
+
+<details>
+<summary>PDF viewer with a fictional two-page CV</summary>
+
+![First page of an example CV with page controls, zoom and download](resume.png)
+
+</details>
+
 ## Design decisions
 
 - **Candidate and application have different lifetimes.** A normalized email identifies a profile. A unique database index allows one application per candidate and posting. Notes, stage changes and interview events belong to the application.
-- **Concurrent writes.** An endpoint filter opens a PostgreSQL transaction and acquires a transaction-scoped advisory lock before any business checks. The transaction commits before returning success. Competing stage changes carry the stage last seen by the client. A stale move returns HTTP 409.
+- **Private documents.** Only Admin and HR may access CV metadata, preview pages and original files. Poppler renders JPEG pages with CPU, memory, output and time limits before the write lock is taken. Each successful upload atomically replaces the previous document and its previews in PostgreSQL. The workspace response contains only metadata. Each download or preview checks authorization and both candidate and document IDs, so old links expire on replacement.
+- **Concurrent writes.** An endpoint filter opens a PostgreSQL transaction and acquires a transaction-scoped advisory lock before modifying records. The transaction commits before returning success. Competing stage changes carry the stage last seen by the client. A stale move returns HTTP 409.
 - **Booking rules.** Times arrive with an explicit UTC offset, are stored in UTC and displayed in Türkiye time. Overlap checks use half-open intervals for both the candidate and the interviewer account ID. External names use normalized name matching for conflicts. A booking lasts 15–180 minutes.
 - **Read consistency.** The UI loads one repeatable-read snapshot after login and each write. Use refresh to see other sessions' changes. The dashboard and filters run locally without a charting service.
 
@@ -70,6 +89,8 @@ Use **Ctrl+K** or **⌘K** to find a candidate or job. The dashboard groups new 
 | [Program.cs](Program.cs) | HTTP pipeline, transactions and database startup |
 | [HireDb.cs](HireDb.cs) | EF Core entities, relationships and constraints |
 | [Hiring.cs](Hiring.cs) | Posting, application and interview commands |
+| [CandidateProfiles.cs](CandidateProfiles.cs) | Skill normalization, upload validation and authenticated file access |
+| [PdfPreview.cs](PdfPreview.cs) | PDF inspection and page rendering |
 | [WorkspaceAccess.cs](WorkspaceAccess.cs) | JWT validation, refresh rotation and logout |
 | [Accounts.cs](Accounts.cs) | Account provisioning, password changes and revocation |
 | [Workspace.cs](Workspace.cs) | Role-scoped queries and contact redaction |
@@ -77,7 +98,7 @@ Use **Ctrl+K** or **⌘K** to find a candidate or job. The dashboard groups new 
 
 ## API
 
-Send JSON with `X-HireTrack: 1` on every write, including login. Preserve both cookies in a cookie jar. Business errors return a Turkish `detail` message.
+Include `X-HireTrack: 1` on every write, including login. Use JSON for request bodies except for the multipart CV upload. Preserve both cookies in a cookie jar. Business errors return a Turkish `detail` message.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -89,6 +110,11 @@ Send JSON with `X-HireTrack: 1` on every write, including login. Preserve both c
 | GET | `/api/workspace` | Read jobs, candidates, applications, interviews and activities |
 | POST | `/api/jobs` | Open a position |
 | PUT | `/api/jobs/{id}/status` | Close or reopen for new applications |
+| PUT | `/api/candidates/{id}/skills` | Replace tags with `{"skills":["C#","SQL"]}` or clear with `{"skills":[]}` |
+| PUT | `/api/candidates/{id}/resume` | Send a single `multipart/form-data` field named `file` with type `application/pdf`. Returns document metadata and a new ID |
+| GET | `/api/candidates/{id}/resume/{resumeId}` | Download the original PDF as an attachment |
+| GET | `/api/candidates/{id}/resume/{resumeId}/pages/{page}` | Fetch a JPEG preview, starting at page 1 |
+| DELETE | `/api/candidates/{id}/resume/{resumeId}` | Remove the current file and its pages |
 | POST | `/api/applications` | Apply with a new profile or an existing candidate ID |
 | PUT | `/api/applications/{id}/stage` | Submit a stage and expectedStage |
 | POST | `/api/applications/{id}/notes` | Append a note |
@@ -109,8 +135,8 @@ python tests/browser.py
 dotnet run --project tests/Checks.csproj -c Release
 ```
 
-The [C# access checks](tests/AccessChecks.cs) cover refresh rotation, replay, revocation, role restrictions, feedback and private fields. The recruiting suite checks simultaneous stage changes and scheduling conflicts. Playwright tests all three roles, automatic refresh, mobile layouts and drag-and-drop.
+The [C# access checks](tests/AccessChecks.cs) cover refresh rotation, replay, revocation, role restrictions, feedback and private fields. The recruiting suite checks simultaneous stage changes and scheduling conflicts. The [profile checks](tests/ProfileChecks.cs) verify tag limits, PDF validation, download integrity, access restrictions and document replacement. Playwright exercises all three roles, automatic refresh, mobile layouts, drag-and-drop, a generated two-page CV and combined filters.
 
-This portfolio demo supports one organization. The snapshot and single write lock suit small datasets. Before using real applicant data, configure end-to-end HTTPS, secure secret management, account recovery and retention policies. Scheduling is internal and sends no external invitations.
+This portfolio demo supports one organization. The snapshot and single write lock suit small datasets. Before using real applicant data, configure end-to-end HTTPS, secure secret management, account recovery, malware scanning and retention policies. PDF validation and page rendering do not constitute a malware scan. Scheduling is internal and sends no external invitations.
 
 Typography and icons are served locally under the [Manrope](wwwroot/manrope-LICENSE.txt) and [Lucide](wwwroot/lucide-LICENSE.txt) licenses.

@@ -25,7 +25,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 app.Use(async (ctx, next) =>
 {
     ctx.Response.Headers.ContentSecurityPolicy =
-        "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+        "default-src 'self'; img-src 'self' blob:; object-src 'none'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
     ctx.Response.Headers.XContentTypeOptions = "nosniff";
     if (ctx.Request.Path.StartsWithSegments("/api"))
         ctx.Response.Headers.CacheControl = "no-store";
@@ -61,6 +61,11 @@ var commands = api.MapGroup("").AddEndpointFilter(WriteTransaction);
 WorkspaceAccess.MapSessions(app.MapGroup("/api/session").AddEndpointFilter(WriteTransaction));
 Accounts.Map(api, commands);
 Hiring.Map(commands);
+var uploads = api.MapGroup("/candidates")
+    .RequireAuthorization(Roles.Recruiting)
+    .AddEndpointFilter(CandidateProfiles.PrepareUpload)
+    .AddEndpointFilter(WriteTransaction);
+CandidateProfiles.Map(api, commands, uploads);
 app.Run();
 
 static async ValueTask<object?> WriteTransaction(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
