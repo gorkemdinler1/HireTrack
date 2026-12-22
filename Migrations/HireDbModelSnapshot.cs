@@ -237,6 +237,60 @@ namespace HireTrack.Migrations
                         });
                 });
 
+            modelBuilder.Entity("HireTrack.InterviewEvaluation", b =>
+                {
+                    b.Property<int>("InterviewId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("AuthorId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("AuthorName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("Communication")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Improvements")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("Knowledge")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Practical")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ProblemSolving")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Strengths")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("InterviewId");
+
+                    b.HasIndex("AuthorId");
+
+                    b.ToTable("Evaluations", t =>
+                        {
+                            t.HasCheckConstraint("CK_EvaluationRevision", " \"Revision\" > 0 ");
+
+                            t.HasCheckConstraint("CK_EvaluationScores", "\"Knowledge\" BETWEEN 1 AND 5 AND \"ProblemSolving\" BETWEEN 1 AND 5\nAND \"Practical\" BETWEEN 1 AND 5 AND \"Communication\" BETWEEN 1 AND 5");
+                        });
+                });
+
             modelBuilder.Entity("HireTrack.Job", b =>
                 {
                     b.Property<int>("Id")
@@ -376,6 +430,26 @@ namespace HireTrack.Migrations
                     b.ToTable("ResumePages");
                 });
 
+            modelBuilder.Entity("HireTrack.SkillRating", b =>
+                {
+                    b.Property<int>("InterviewId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Skill")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<int>("Score")
+                        .HasColumnType("integer");
+
+                    b.HasKey("InterviewId", "Skill");
+
+                    b.ToTable("SkillRating", t =>
+                        {
+                            t.HasCheckConstraint("CK_SkillScore", " \"Score\" BETWEEN 1 AND 5 ");
+                        });
+                });
+
             modelBuilder.Entity("HireTrack.Activity", b =>
                 {
                     b.HasOne("HireTrack.Application", null)
@@ -424,6 +498,21 @@ namespace HireTrack.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("HireTrack.InterviewEvaluation", b =>
+                {
+                    b.HasOne("HireTrack.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HireTrack.Interview", null)
+                        .WithOne()
+                        .HasForeignKey("HireTrack.InterviewEvaluation", "InterviewId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("HireTrack.LoginSession", b =>
                 {
                     b.HasOne("HireTrack.Account", null)
@@ -458,6 +547,20 @@ namespace HireTrack.Migrations
                         .HasForeignKey("ResumeId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("HireTrack.SkillRating", b =>
+                {
+                    b.HasOne("HireTrack.InterviewEvaluation", null)
+                        .WithMany("SkillScores")
+                        .HasForeignKey("InterviewId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HireTrack.InterviewEvaluation", b =>
+                {
+                    b.Navigation("SkillScores");
                 });
 #pragma warning restore 612, 618
         }
