@@ -1,4 +1,3 @@
-using System.Data;
 using HireTrack;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -15,13 +14,12 @@ await using (var scope = app.Services.CreateAsyncScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<HireDb>();
     await db.Database.MigrateAsync();
-    if (app.Configuration.GetValue<bool>("HireTrack:Demo"))
-    {
-        await using var tx = await db.Database.BeginTransactionAsync();
-        await LockWorkspace(db, CancellationToken.None);
-        if (!await db.Jobs.AnyAsync()) await Demo.SeedAsync(db);
-        await tx.CommitAsync();
-    }
+    await using var tx = await db.Database.BeginTransactionAsync();
+    await LockWorkspace(db, CancellationToken.None);
+    await Accounts.Bootstrap(db, scope.ServiceProvider.GetRequiredService<Passwords>(), app.Configuration);
+    if (app.Configuration.GetValue<bool>("HireTrack:Demo") && !await db.Jobs.AnyAsync())
+        await Demo.SeedAsync(db);
+    await tx.CommitAsync();
 }
 
 app.Use(async (ctx, next) =>
@@ -57,37 +55,29 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapGet("/health", async (HireDb db) => await db.Database.CanConnectAsync()
     ? Results.Ok() : Results.StatusCode(503));
-app.MapWorkspaceAccess();
-
 var api = app.MapGroup("/api").RequireAuthorization();
-api.MapGet("/workspace", async (HireDb db, CancellationToken ct) =>
-{
-    await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-    var snapshot = new
-    {
-        jobs = await db.Jobs.AsNoTracking().OrderByDescending(j => j.CreatedAt).ToListAsync(ct),
-        candidates = await db.Candidates.AsNoTracking().OrderBy(c => c.Name).ToListAsync(ct),
-        applications = await db.Applications.AsNoTracking().OrderByDescending(a => a.CreatedAt).ToListAsync(ct),
-        interviews = await db.Interviews.AsNoTracking().OrderBy(i => i.StartsAt).ToListAsync(ct),
-        activities = await db.Activities.AsNoTracking().OrderByDescending(e => e.Id).ToListAsync(ct)
-    };
-    await tx.CommitAsync(ct);
-    return snapshot;
-});
+api.MapGet("/workspace", Workspace.Read);
+var commands = api.MapGroup("").AddEndpointFilter(WriteTransaction);
+WorkspaceAccess.MapSessions(app.MapGroup("/api/session").AddEndpointFilter(WriteTransaction));
+Accounts.Map(api, commands);
+Hiring.Map(commands);
+app.Run();
 
-var commands = api.MapGroup("");
-commands.AddEndpointFilter(async (context, next) =>
+static async ValueTask<object?> WriteTransaction(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
 {
     var db = context.HttpContext.RequestServices.GetRequiredService<HireDb>();
     var ct = context.HttpContext.RequestAborted;
     await using var tx = await db.Database.BeginTransactionAsync(ct);
     await LockWorkspace(db, ct);
+    // A revocation might have committed while the command waited on the lock.
+    var http = context.HttpContext;
+    if (http.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>() != null &&
+        !await WorkspaceAccess.IsCurrent(http.User, db, ct))
+        return Results.Unauthorized();
     var response = await next(context);
     await tx.CommitAsync(ct);
     return response;
-});
-Hiring.Map(commands);
-app.Run();
+}
 
 // One small team, one transaction-scoped lock. Readers never wait on this lock.
 // In particular, an overlap check and its insert cannot race another booking.

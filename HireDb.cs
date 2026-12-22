@@ -42,6 +42,7 @@ public sealed class Interview
     public int ApplicationId { get; set; }
     public DateTimeOffset StartsAt { get; set; }
     public int Minutes { get; set; }
+    public int? InterviewerId { get; set; }
     public string Interviewer { get; set; } = "";
     public string Location { get; set; } = "";
     public string Status { get; set; } = "scheduled";
@@ -52,6 +53,8 @@ public sealed class Activity
 {
     public int Id { get; set; }
     public int ApplicationId { get; set; }
+    public int? AuthorId { get; set; }
+    public int? InterviewId { get; set; }
     public string Kind { get; set; } = "";
     public string Text { get; set; } = "";
     public DateTimeOffset CreatedAt { get; set; }
@@ -59,6 +62,9 @@ public sealed class Activity
 
 public sealed class HireDb(DbContextOptions<HireDb> options) : DbContext(options)
 {
+    public DbSet<Account> Accounts => Set<Account>();
+    public DbSet<LoginSession> Sessions => Set<LoginSession>();
+    public DbSet<RefreshGrant> RefreshGrants => Set<RefreshGrant>();
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<Candidate> Candidates => Set<Candidate>();
     public DbSet<Application> Applications => Set<Application>();
@@ -67,6 +73,7 @@ public sealed class HireDb(DbContextOptions<HireDb> options) : DbContext(options
 
     protected override void OnModelCreating(ModelBuilder model)
     {
+        IdentityModel.Configure(model);
         model.Entity<Candidate>().HasIndex(c => c.Email).IsUnique();
         var applications = model.Entity<Application>();
         applications.HasOne<Job>().WithMany().HasForeignKey(a => a.JobId).OnDelete(DeleteBehavior.Restrict);

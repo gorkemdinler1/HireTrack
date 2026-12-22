@@ -20,8 +20,9 @@ services:
         condition: service_healthy
     environment:
       ConnectionStrings__Hire: 'Host=postgres;Database=hiretrack;Username=hiretrack;Password="${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"'
-      HireTrack__Password: ${HireTrack__Password:?Set HireTrack__Password to at least 12 characters}
+      HireTrack__AdminPassword: ${HireTrack__AdminPassword:?Set HireTrack__AdminPassword to 12-128 characters for initial admin setup}
       HireTrack__Demo: "${HireTrack__Demo:-true}"
+      HireTrack__JwtKey: "${HireTrack__JwtKey:-}"
     ports:
       - "127.0.0.1:5080:8080"
     healthcheck:

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Net.Mail;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +14,8 @@ public static class Hiring
     public sealed record MoveApplication(string? Stage, string? ExpectedStage);
     public sealed record NewNote(string? Text);
     public sealed record NewInterview(int ApplicationId, JsonElement StartsAt, int Minutes,
-        string? Interviewer, string? Location);
+        string? Interviewer, string? Location, int? InterviewerId);
+    public sealed record Assignment(int InterviewerId);
     public sealed record InterviewStatus(string? Status);
 
     private const int MaxMinutes = 180;
@@ -26,12 +28,15 @@ public static class Hiring
 
     public static void Map(RouteGroupBuilder api)
     {
-        api.MapPost("/jobs", CreateJob);
-        api.MapPut("/jobs/{id:int}/status", SetJobStatus);
-        api.MapPost("/applications", Apply);
-        api.MapPut("/applications/{id:int}/stage", Move);
-        api.MapPost("/applications/{id:int}/notes", AddNote);
-        api.MapPost("/interviews", Schedule);
+        var recruiting = api.MapGroup("").RequireAuthorization(Roles.Recruiting);
+        recruiting.MapPost("/jobs", CreateJob);
+        recruiting.MapPut("/jobs/{id:int}/status", SetJobStatus);
+        recruiting.MapPost("/applications", Apply);
+        recruiting.MapPut("/applications/{id:int}/stage", Move);
+        recruiting.MapPost("/applications/{id:int}/notes", AddNote);
+        recruiting.MapPost("/interviews", Schedule);
+        recruiting.MapPut("/interviews/{id:int}/assignment", Assign);
+        api.MapPost("/interviews/{id:int}/feedback", Feedback).RequireAuthorization(Roles.Interviewer);
         api.MapPut("/interviews/{id:int}/status", SetInterviewStatus);
     }
 
@@ -159,21 +164,35 @@ public static class Hiring
         if (startsAt <= now) throw new ApiError(400, "Gelecekteki bir tarih ve saat seçin.");
         if (input.Minutes is < 15 or > MaxMinutes)
             throw new ApiError(400, "Mülakat süresi 15 ile 180 dakika arasında olmalı.");
+        if (input.InterviewerId != null && !string.IsNullOrWhiteSpace(input.Interviewer))
+            throw new ApiError(400, "Hesap veya dış görüşmeci seçin.");
         var interview = new Interview
         {
             ApplicationId = application.Id, StartsAt = startsAt, Minutes = input.Minutes,
-            Interviewer = Field(input.Interviewer, "Görüşmeci"),
+            InterviewerId = input.InterviewerId,
+            Interviewer = input.InterviewerId is int userId
+                ? await HostName(userId, db, ct) : Field(input.Interviewer, "Görüşmeci"),
             Location = Field(input.Location, "Görüşme yeri"),
             Status = "scheduled", CreatedAt = now
         };
 
+        await CheckConflicts(db, interview, application, ct);
+        db.Interviews.Add(interview);
+        LogInterview(db, application, interview, now);
+        await db.SaveChangesAsync(ct);
+        return Results.Json(new { interview.Id }, statusCode: 201);
+    }
+
+    private static async Task CheckConflicts(HireDb db, Interview interview, Application application, CancellationToken ct)
+    {
         // Adjacent slots are allowed. Bound the search using the maximum length of any interview.
+        var startsAt = interview.StartsAt;
         var earliest = startsAt.AddMinutes(-MaxMinutes);
         var end = startsAt.AddMinutes(interview.Minutes);
         var slots = await (from other in db.Interviews
                            join app in db.Applications on other.ApplicationId equals app.Id
-                           where other.Status == "scheduled" && other.StartsAt > earliest && other.StartsAt < end
-                           select new { other.StartsAt, other.Minutes, other.Interviewer, app.CandidateId })
+                           where other.Id != interview.Id && other.Status == "scheduled" && other.StartsAt > earliest && other.StartsAt < end
+                           select new { other.StartsAt, other.Minutes, other.Interviewer, other.InterviewerId, app.CandidateId })
                            .ToListAsync(ct);
         var interviewer = NameKey(interview.Interviewer);
         foreach (var slot in slots)
@@ -181,21 +200,64 @@ public static class Hiring
             if (slot.StartsAt.AddMinutes(slot.Minutes) <= startsAt) continue;
             if (slot.CandidateId == application.CandidateId)
                 throw new ApiError(409, "Adayın bu saat aralığında başka bir mülakatı var.");
-            if (NameKey(slot.Interviewer) == interviewer)
+            if (slot.InterviewerId.HasValue && interview.InterviewerId.HasValue
+                ? slot.InterviewerId == interview.InterviewerId
+                : NameKey(slot.Interviewer) == interviewer)
                 throw new ApiError(409, "Görüşmecinin bu saat aralığında başka bir mülakatı var.");
         }
-
-        db.Interviews.Add(interview);
-        LogInterview(db, application, interview, now);
-        await db.SaveChangesAsync(ct);
-        return Results.Json(new { interview.Id }, statusCode: 201);
     }
 
-    private static async Task<IResult> SetInterviewStatus(int id, InterviewStatus input, HireDb db, CancellationToken ct)
+    private static async Task<string> HostName(int userId, HireDb db, CancellationToken ct) =>
+        await db.Accounts.Where(a => a.Id == userId && a.Active && a.Role == Roles.Interviewer)
+            .Select(a => a.FullName).SingleOrDefaultAsync(ct)
+        ?? throw new ApiError(400, "Aktif bir görüşmeci hesabı seçin.");
+
+    private static async Task<IResult> Assign(int id, Assignment input, HireDb db, CancellationToken ct)
+    {
+        var interview = await db.Interviews.FindAsync([id], ct) ?? throw new ApiError(404, "Mülakat bulunamadı.");
+        if (interview.Status != "scheduled")
+            throw new ApiError(409, "Yalnızca planlanmış mülakatlara görüşmeci atanabilir.");
+        var application = await FindApplication(db, interview.ApplicationId, ct);
+        interview.Interviewer = await HostName(input.InterviewerId, db, ct);
+        interview.InterviewerId = input.InterviewerId;
+        await CheckConflicts(db, interview, application, ct);
+        Log(db, application, "interview", $"Görüşmeci atandı · {interview.Interviewer}", DateTimeOffset.UtcNow);
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { id });
+    }
+
+    private static async Task<Interview> VisibleInterview(int id, ClaimsPrincipal principal, HireDb db, CancellationToken ct)
+    {
+        var query = db.Interviews.AsQueryable();
+        if (principal.IsInRole(Roles.Interviewer))
+        {
+            var actor = principal.UserId();
+            query = query.Where(i => i.InterviewerId == actor && i.Status != "cancelled");
+        }
+        return await query.SingleOrDefaultAsync(i => i.Id == id, ct) ?? throw new ApiError(404, "Mülakat bulunamadı.");
+    }
+
+    private static async Task<IResult> Feedback(int id, NewNote input, ClaimsPrincipal principal, HireDb db, CancellationToken ct)
+    {
+        var interview = await VisibleInterview(id, principal, db, ct);
+        var now = DateTimeOffset.UtcNow;
+        if (interview.StartsAt > now) throw new ApiError(409, "Mülakat henüz başlamadı.");
+        var application = await FindApplication(db, interview.ApplicationId, ct);
+        var text = Field(input.Text, "Değerlendirme", 1500);
+        var entry = Log(db, application, "feedback", $"{interview.Interviewer} · {text}", now);
+        entry.AuthorId = principal.UserId();
+        entry.InterviewId = id;
+        await db.SaveChangesAsync(ct);
+        return Results.Json(new { entry.Id }, statusCode: 201);
+    }
+
+    private static async Task<IResult> SetInterviewStatus(int id, InterviewStatus input, ClaimsPrincipal principal, HireDb db, CancellationToken ct)
     {
         if (input.Status is not ("completed" or "cancelled"))
             throw new ApiError(400, "Geçerli bir mülakat durumu seçin.");
-        var interview = await db.Interviews.FindAsync([id], ct) ?? throw new ApiError(404, "Mülakat bulunamadı.");
+        var interview = await VisibleInterview(id, principal, db, ct);
+        if (principal.IsInRole(Roles.Interviewer) && input.Status != "completed")
+            throw new ApiError(403, "Görüşmeci mülakatı iptal edemez.");
         if (interview.Status != "scheduled") throw new ApiError(409, "Bu mülakat daha önce sonuçlandırıldı.");
         var now = DateTimeOffset.UtcNow;
         if (input.Status == "completed" && interview.StartsAt > now)
