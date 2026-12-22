@@ -33,6 +33,10 @@ namespace HireTrack.Migrations
                     b.Property<bool>("Active")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("Email")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
                     b.Property<string>("FullName")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -354,6 +358,86 @@ namespace HireTrack.Migrations
                     b.ToTable("Sessions");
                 });
 
+            modelBuilder.Entity("HireTrack.MailNotice", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ApplicationId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Detail")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("DueAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("InterviewId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("InterviewerId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("ReadyAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Recipient")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("Series")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApplicationId");
+
+                    b.HasIndex("InterviewId");
+
+                    b.HasIndex("InterviewerId");
+
+                    b.HasIndex("ReadyAt")
+                        .HasFilter(" \"Status\" = 'pending' ");
+
+                    b.HasIndex("Series", "Kind")
+                        .IsUnique();
+
+                    b.ToTable("Notifications", t =>
+                        {
+                            t.HasCheckConstraint("CK_MailKind", "(\"Kind\" = 'received' AND \"InterviewId\" IS NULL AND \"InterviewerId\" IS NULL) OR\n(\"Kind\" IN ('invitation','reminder24','reminder1','cancellation') AND \"InterviewId\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_MailState", "\"Status\" IN ('pending','sent','skipped','failed') AND \"Attempts\" >= 0\nAND (\"Status\" = 'sent') = (\"SentAt\" IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("HireTrack.RefreshGrant", b =>
                 {
                     b.Property<string>("Digest")
@@ -520,6 +604,24 @@ namespace HireTrack.Migrations
                         .HasForeignKey("AccountId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("HireTrack.MailNotice", b =>
+                {
+                    b.HasOne("HireTrack.Application", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("HireTrack.Interview", null)
+                        .WithMany()
+                        .HasForeignKey("InterviewId");
+
+                    b.HasOne("HireTrack.Account", null)
+                        .WithMany()
+                        .HasForeignKey("InterviewerId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("HireTrack.RefreshGrant", b =>
