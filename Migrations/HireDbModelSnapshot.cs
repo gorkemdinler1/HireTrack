@@ -94,6 +94,9 @@ namespace HireTrack.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("ToStage")
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AuthorId");
@@ -102,7 +105,10 @@ namespace HireTrack.Migrations
 
                     b.HasIndex("ApplicationId", "CreatedAt");
 
-                    b.ToTable("Activities");
+                    b.ToTable("Activities", t =>
+                        {
+                            t.HasCheckConstraint("CK_ActivityStage", "\"ToStage\" IS NULL OR (\"Kind\" = 'applied' AND \"ToStage\" = 'applied') OR\n(\"Kind\" = 'stage' AND \"ToStage\" IN ('applied','screening','interview','offer','hired','rejected'))");
+                        });
                 });
 
             modelBuilder.Entity("HireTrack.Application", b =>
@@ -132,6 +138,8 @@ namespace HireTrack.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CandidateId");
+
+                    b.HasIndex("CreatedAt");
 
                     b.HasIndex("JobId", "CandidateId")
                         .IsUnique();
