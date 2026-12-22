@@ -214,6 +214,89 @@ with sync_playwright() as p:
             "PASS combined profile, skill, document and date filters in board and list"
         )
 
+    def compare_candidates():
+        nav("compare")
+        table = page.locator("#compareTable")
+        expect(table.locator(".compareTechnical td")).to_have_count(3)
+        expect(table).to_contain_text("Gizem Yavuz")
+        expect(table).to_contain_text("2 değerlendirme")
+        expect(table).to_contain_text("4,33")
+        expect(table.locator("tr.compareSkill")).to_have_count(4)
+        page.mouse.move(1, 1)
+        capture("comparison")
+        page.fill("#compareSearch", "Ece Kaya")
+        choices = page.locator("#compareChoices")
+        choices.locator("label").filter(has_text="Ece Kaya").click()
+        expect(table.locator(".compareTechnical td")).to_have_count(4)
+        expect(table.locator(".compareTechnical")).to_contain_text("Puan yok")
+        expect(table).to_contain_text("Profil etiketleri")
+        page.fill("#compareSearch", "")
+        expect(choices.locator("input:not(:checked)").first).to_be_disabled()
+        for width in (1221, 1151, 1061, 961, 820, 721, 390, 320):
+            check_width(width)
+        page.set_viewport_size({"width": 1440, "height": 960})
+        page.click("#compareClear")
+        expect(table).to_have_count(0)
+        page.select_option("#compareJob", label="Frontend Geliştirici")
+        expect(choices).not_to_contain_text("Ece Kaya")
+        print(
+            "PASS comparison of 2–4 applicants, multi-round scores, missing values and mobile layout"
+        )
+
+    def evaluate_interview():
+        nav("calendar")
+        page.fill("#query", "Berk Duman")
+        page.locator(".meeting .evaluationAction").click()
+        form = page.locator("#evaluationForm")
+
+        def rate(key, value):
+            form.locator(f'input[name="{key}"][value="{value}"]').check()
+
+        rate("knowledge", 5)
+        rate("problemSolving", 4)
+        expect(page.locator("#technicalScore")).to_have_text("—")
+        rate("practical", 4)
+        rate("communication", 5)
+        rate("skill0", 5)
+        rate("skill1", 4)
+        rate("skill2", 3)
+        page.click('[data-clear="skill2"]')
+        expect(form.locator("input[name=skill2]:checked")).to_have_count(0)
+        rate("skill2", 4)
+        expect(page.locator("#technicalScore")).to_have_text("4,33")
+        strengths = (
+            "React bileşenlerindeki gereksiz render işlemlerini ölçtü ve azalttı."
+        )
+        page.fill("textarea[name=strengths]", strengths)
+        page.fill(
+            "textarea[name=improvements]",
+            "Hata senaryoları için daha fazla bileşen testi yazabilir.",
+        )
+        page.locator(".reviewHeading").click()
+        page.mouse.move(1, 1)
+        capture("evaluation", False)
+        page.click("#saveEvaluation")
+        expect(page.locator(".meeting .evaluationAction")).to_contain_text("4,33")
+        page.locator('.meeting [data-do^="profile:"]').click()
+        page.fill("#note input", "Taslak")
+        page.locator("#modal .evaluationAction").click()
+        expect(form.locator("[name=strengths]")).to_have_value(strengths)
+        check_width(390)
+        assert page.locator("#modal").evaluate("d => d.scrollWidth <= d.clientWidth")
+        rate("practical", 5)
+        page.click("#saveEvaluation")
+        expect(page.locator("#note input")).to_have_value("Taslak")
+        expect(page.locator(".evaluationSummary")).to_contain_text("4,67")
+        page.locator('#modal [data-do^="compare:"]').click()
+        expect(page.locator("#compareChoices input:checked")).to_have_count(1)
+        page.locator("#compareChoices label").filter(has_text="Fırat Avcı").click()
+        expect(page.locator("#compareTable")).to_contain_text("4,67")
+        expect(page.locator("#compareTable")).to_contain_text(strengths)
+        page.set_viewport_size({"width": 1440, "height": 960})
+        print(
+            "PASS scoring, revision, profile draft and comparison from a candidate profile"
+        )
+
     login("admin", os.environ["HireTrack__AdminPassword"])
     expect(page.locator(".stat")).to_have_count(4)
     cookies = session_cookies()
@@ -255,6 +338,8 @@ with sync_playwright() as p:
     page.fill("#query", name)
     expect(page.locator(".personLine")).to_have_count(1)
     print("PASS responsive dashboard, date filters, drag and drop and list search")
+    compare_candidates()
+    evaluate_interview()
     nav("users")
     hr_password = create_user("deniz.arslan", "Deniz Arslan", "HR")
     interviewer = "Elif Kaya"
@@ -317,7 +402,7 @@ with sync_playwright() as p:
     expect(page.locator(".meeting")).to_contain_text("Ela Koral")
     expect(
         page.locator(
-            '[data-do="go:users"], [data-do="go:jobs"], [data-do="go:people"], [data-do="plan"], [data-do^="assign:"], [data-do^="cancel:"]'
+            '[data-do="go:users"], [data-do="go:compare"], [data-do^="evaluate:"], [data-do="go:jobs"], [data-do="go:people"], [data-do="plan"], [data-do^="assign:"], [data-do^="cancel:"]'
         )
     ).to_have_count(0)
     check_width(390)
@@ -348,7 +433,15 @@ with sync_playwright() as p:
     login("deniz.arslan", hr_password)
     expect(page.locator(".stat")).to_have_count(4)
     expect(page.locator('[data-do="go:users"]')).to_have_count(0)
+    nav("compare")
+    expect(page.locator("#compareTable")).to_contain_text("Gizem Yavuz")
     nav("calendar")
+    page.fill("#query", "Berk Duman")
+    page.locator(".meeting .evaluationAction").click()
+    expect(page.locator("#evaluationForm")).to_contain_text("React bileşenlerindeki")
+    expect(page.locator("#saveEvaluation")).to_have_count(0)
+    page.click("#evaluationBack")
+    print("PASS HR can compare and read another author's review without editing it")
     page.fill("#query", "Ela Koral")
     expect(page.locator(".meeting")).to_have_count(1)
     page.once("dialog", lambda d: d.accept())

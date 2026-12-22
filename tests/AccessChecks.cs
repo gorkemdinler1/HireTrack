@@ -36,12 +36,13 @@ internal static class AccessChecks
         await interviewer.Send(Put, $"users/{hrId}", new { hrAccount.fullName, role = "Admin", active = true }, Forbidden);
         Console.WriteLine("PASS admin-only user management, self-edit protection and unique usernames");
 
-        await CheckAssignments(hr, interviewer, application, colleague, panelId, panelAccount.fullName);
+        var (completed, cancelled) = await CheckAssignments(hr, interviewer, application, colleague, panelId, panelAccount.fullName);
+        await EvaluationChecks.Run(admin, hr, interviewer, application, colleague, completed, cancelled);
         await CheckRotation(origin, hrName, password, hr);
         await CheckRevocation(origin, admin, hr, hrName, hrId, password);
     }
 
-    private static async Task CheckAssignments(TestSession hr, TestSession interviewer, int application,
+    private static async Task<(int Completed, int Cancelled)> CheckAssignments(TestSession hr, TestSession interviewer, int application,
         int colleague, int panelId, string displayName)
     {
         const string comment = "Teknik değerlendirme tamamlandı.";
@@ -56,7 +57,7 @@ internal static class AccessChecks
             applicationId = colleague, interviewer = displayName, startsAt = future, minutes = 45, location = "Salon A"
         }, Created));
         var empty = await interviewer.Send(Get, "workspace");
-        foreach (var key in new[] { "jobs", "candidates", "applications", "interviews", "activities", "interviewers" })
+        foreach (var key in new[] { "jobs", "candidates", "applications", "interviews", "activities", "interviewers", "evaluations" })
             Check(empty.GetProperty(key).GetArrayLength() == 0, $"Unassigned interviewer could see {key}");
 
         object Slot(DateTimeOffset date) => new
@@ -103,6 +104,7 @@ internal static class AccessChecks
             Check(Text(feedback, "text")!.Contains(comment), "Feedback missing");
         }
         Console.WriteLine("PASS private assignment scope, redaction, calendar conflicts, feedback and completion");
+        return (meeting, assigned);
     }
 
     private static async Task CheckRotation(Uri origin, string username, string password, TestSession independent)
