@@ -3,6 +3,9 @@ using static Assertions;
 using static System.Net.HttpStatusCode;
 using static System.Net.Http.HttpMethod;
 
+await ArchitectureChecks.Run();
+if (args is ["--architecture"]) return 0;
+
 // Run against a disposable PostgreSQL database. No seed data or fixed IDs required.
 var origin = new Uri(args.FirstOrDefault() ?? "http://127.0.0.1:5080/");
 if (!origin.IsLoopback)
@@ -16,6 +19,7 @@ var run = Guid.NewGuid().ToString("N")[..10];
 try
 {
     await CheckAuthentication();
+    await ArchitectureChecks.CheckValidationResponse(admin, run);
     var (firstJob, secondJob) = await CheckJobs();
     var (application, samePerson, colleague) = await CheckApplications(firstJob, secondJob);
     await AccessChecks.Run(origin, admin, application, colleague, run);
