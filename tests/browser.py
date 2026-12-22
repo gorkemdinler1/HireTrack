@@ -7,10 +7,44 @@ import secrets
 from datetime import UTC, datetime, timedelta, timezone
 from email import policy
 from email.parser import BytesParser
-from time import monotonic
+from time import monotonic, sleep
+from urllib.error import URLError
+from urllib.parse import urlencode
 from urllib.request import ProxyHandler, build_opener
 
 from playwright.sync_api import expect, sync_playwright
+
+
+def check_loki(trace, marker):
+    """Correlate a real denied request without forwarding any application cookies."""
+    opener = build_opener(ProxyHandler({}))
+    assert len(trace) == 32 and trace.isalnum()
+    query = urlencode({"query": '{app="hiretrack"} |= "' + trace + '"', "limit": 50})
+    deadline = monotonic() + 40
+    while monotonic() < deadline:
+        try:
+            with opener.open(
+                "http://127.0.0.1:3100/loki/api/v1/query_range?" + query, timeout=5
+            ) as response:
+                streams = json.load(response)["data"]["result"]
+        except URLError:
+            sleep(1)
+            continue
+        for stream in streams:
+            for _, line, *_ in stream["values"]:
+                assert marker not in line and "hiretrack.access" not in line
+                event = json.loads(line)
+                if (
+                    event.get("Action") == "audit.list"
+                    and event.get("TraceId") == trace
+                ):
+                    assert event["StatusCode"] == 403 and event["Route"] == "/api/audit"
+                    print(
+                        "PASS Serilog to Loki delivery, request correlation and query string exclusion"
+                    )
+                    return
+        sleep(0.5)
+    raise AssertionError("Expected the denied audit request in local Loki")
 
 
 def check_mailbox(day, candidate, reviewer):
@@ -353,6 +387,62 @@ with sync_playwright() as p:
             "PASS scoring, revision, profile draft and comparison from a candidate profile"
         )
 
+    def check_audit(trace):
+        page.set_viewport_size({"width": 1440, "height": 1060})
+        nav("users")
+        action("go:audit")
+        rows = page.locator("#auditRows .auditRow")
+        expect(rows).to_have_count(25)
+        expect(page.locator("#auditPrev")).to_be_disabled()
+        expect(page.locator("#auditNext")).to_be_enabled()
+        page.mouse.move(1, 1)
+        capture("audit", False)
+        page.click("#auditNext")
+        expect(page.locator("#auditPage")).to_have_text("Sayfa 2")
+        page.click("#auditPrev")
+        expect(page.locator("#auditPage")).to_have_text("Sayfa 1")
+        page.select_option("#auditCategory", "application")
+        page.click("#auditApply")
+        change = page.locator('[data-action="application.stage"]').filter(
+            has_text="Başvuru → Mülakat"
+        )
+        expect(change).to_have_count(1)
+        expect(page.locator("#auditRows")).not_to_contain_text(note)
+        expect(page.locator("#auditRows")).not_to_contain_text(candidate_email)
+        change.click()
+        expect(page.locator("#auditDetails")).to_contain_text("@admin")
+        selected = page.input_value("#auditTraceValue")
+        assert len(selected) == 32
+        page.click("#auditTraceFilter")
+        expect(page.locator("#auditTrace")).to_have_value(selected)
+        expect(rows).to_have_count(1)
+        page.click("#auditReset")
+        page.fill("#auditTrace", "invalid")
+        page.click("#auditApply")
+        expect(page.locator("#auditWarning")).to_contain_text("32")
+        page.fill("#auditTrace", trace)
+        page.select_option("#auditOutcome", "denied")
+        page.click("#auditApply")
+        expect(rows).to_have_count(1)
+        expect(rows.first).to_contain_text("@deniz.arslan")
+        for width in (1024, 768, 390, 320):
+            check_width(width)
+        rows.first.click()
+        expect(page.locator("#auditDetails")).to_contain_text("403")
+        assert page.locator("#modal").evaluate("d => d.scrollWidth <= d.clientWidth")
+        action("close")
+        page.click("#auditReset")
+        page.select_option("#auditCategory", "mail")
+        page.click("#auditApply")
+        expect(page.locator('[data-action="mail.deliver"]').first).to_contain_text(
+            "Sistem"
+        )
+        page.click("#auditBack")
+        expect(page.locator(".userRow").first).to_be_visible()
+        print(
+            "PASS audit viewer, paging, stage changes, redaction, worker events and denied access on mobile"
+        )
+
     def check_analytics():
         nav("analytics")
         total = page.locator('[data-metric="applications"] b')
@@ -576,7 +666,7 @@ with sync_playwright() as p:
     expect(page.locator(".meeting")).to_contain_text("Ela Koral")
     expect(
         page.locator(
-            '[data-do="go:users"], [data-do="go:analytics"], [data-do^="notifications"], [data-do="go:compare"], [data-do^="evaluate:"], [data-do="go:jobs"], [data-do="go:people"], [data-do="plan"], [data-do^="assign:"], [data-do^="cancel:"]'
+            '[data-do="go:users"], [data-do="go:audit"], [data-do="go:analytics"], [data-do^="notifications"], [data-do="go:compare"], [data-do^="evaluate:"], [data-do="go:jobs"], [data-do="go:people"], [data-do="plan"], [data-do^="assign:"], [data-do^="cancel:"]'
         )
     ).to_have_count(0)
     check_width(390)
@@ -610,7 +700,15 @@ with sync_playwright() as p:
 
     login("deniz.arslan", hr_password)
     expect(page.locator(".stat")).to_have_count(4)
-    expect(page.locator('[data-do="go:users"]')).to_have_count(0)
+    expect(page.locator('[data-do="go:users"], [data-do="go:audit"]')).to_have_count(0)
+    marker = secrets.token_hex(16)
+    denied = page.request.get(
+        "http://127.0.0.1:5080/api/audit?probe=" + marker,
+        headers={"X-Trace-Id": marker},
+    )
+    assert denied.status == 403
+    denied_trace = denied.headers["x-trace-id"]
+    assert denied_trace != marker and denied.json()["traceId"] == denied_trace
     nav("analytics")
     expect(page.locator('[data-metric="applications"] b')).to_have_text("46")
     nav("compare")
@@ -655,4 +753,9 @@ with sync_playwright() as p:
     logout()
     assert not errors, errors
     print("PASS mobile calendar, cancellation history, quick search and sign out")
+    login("admin", os.environ["HireTrack__AdminPassword"])
+    check_audit(denied_trace)
+    logout()
+    assert not errors, errors
+    check_loki(denied_trace, marker)
     browser.close()
