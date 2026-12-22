@@ -270,7 +270,9 @@ function render() {
     jobs: newJob,
     people: plan + newApp,
     compare: "",
-    calendar: isInterviewer() ? "" : plan,
+    calendar: isInterviewer()
+      ? ""
+      : button("notifications", icon("mail") + "E-postalar") + plan,
     users: button(
       "newUser",
       icon("user-round-plus") + "Kullanıcı ekle",

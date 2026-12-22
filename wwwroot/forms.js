@@ -100,7 +100,8 @@ function applyForm(jobId) {
       jobId || jobFilter,
     ) +
       select("Aday profili", "existing", [["new", "Yeni aday"], ...people]) +
-      `<fieldset id="newPerson">${field("Ad soyad", "name")}${field("E-posta", "email", true, "email")}${pair(field("Telefon (isteğe bağlı)", "phone", false, "tel"), select("Kaynak", "source", choices(["LinkedIn", "Kariyer sitesi", "Referans", "E-posta", "Diğer"])))}${field("Mevcut pozisyon (isteğe bağlı)", "currentRole", false)}</fieldset>`,
+      `<fieldset id="newPerson">${field("Ad soyad", "name")}${field("E-posta", "email", true, "email")}${pair(field("Telefon (isteğe bağlı)", "phone", false, "tel"), select("Kaynak", "source", choices(["LinkedIn", "Kariyer sitesi", "Referans", "E-posta", "Diğer"])))}${field("Mevcut pozisyon (isteğe bağlı)", "currentRole", false)}</fieldset>` +
+      mailReceiptHint(),
     "Başvuru oluştur",
     ({ jobId, existing, ...profile }) =>
       save(
@@ -160,6 +161,7 @@ function profileView(id) {
   ${candidateSkills(c)}
   ${resumeCard(c.resume)}
   <div class="profileLinks">
+    ${button("notifications:" + a.id, icon("mail", 16) + "E-postalar", "link")}
     ${button("posting:" + a.jobId, icon("briefcase-business") + esc(a.job.title) + icon("arrow-up-right", 16), "link")}
     ${view === "compare" ? "" : button("compare:" + a.id, icon("columns-2", 16) + "Karşılaştır", "link")}
   </div>
@@ -253,7 +255,8 @@ function schedule(id) {
         ]),
       ) +
       field("Harici görüşmecinin adı", "interviewer") +
-      field("Görüşme yeri veya bağlantı", "location"),
+      field("Görüşme yeri veya bağlantı", "location") +
+      mailScheduleHint(),
     "Kaydet",
     ({
       applicationId,
@@ -392,6 +395,13 @@ function userForm(id) {
         )) +
     select("Rol", "role", choices(["Interviewer", "HR", "Admin"]), u?.role) +
     '<p id="hint"></p>' +
+    field(
+      "Davet e-postası (isteğe bağlı)",
+      "email",
+      false,
+      "email",
+      `value="${esc(u?.email)}" autocomplete="off" placeholder="ornek@sirket.com" pattern=".+@.+[.].+"`,
+    ) +
     (u
       ? select(
           "Hesap durumu",
@@ -415,7 +425,8 @@ function userForm(id) {
     u ? "Kullanıcıyı düzenle" : "Kullanıcı ekle",
     fields,
     u ? "Kaydet" : "Kullanıcı oluştur",
-    ({ active, password, ...profile }) => {
+    ({ active, password, email, ...profile }) => {
+      profile.email = email?.trim() || null;
       if (u) profile.active = active === "true";
       if (password) profile.password = password;
       return save(
@@ -427,9 +438,10 @@ function userForm(id) {
       );
     },
   );
-  const role = $("edit").elements.role;
+  const { role, email } = $("edit").elements;
   role.onchange = () => {
     $("hint").textContent = roles[role.value];
+    email.disabled = email.parentElement.hidden = role.value !== "Interviewer";
   };
   role.onchange();
 }
@@ -511,6 +523,9 @@ document.addEventListener("click", async (e) => {
         break;
       case "assign":
         assign(id);
+        break;
+      case "notifications":
+        openNotifications(id);
         break;
       case "evaluate":
         openEvaluation(Number(id));
