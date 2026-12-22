@@ -6,7 +6,7 @@ namespace HireTrack;
 
 public static class Workspace
 {
-    public static async Task<IResult> Read(ClaimsPrincipal principal, HireDb db, CancellationToken ct)
+    public static async Task<IResult> Read(ClaimsPrincipal principal, HireDb db, MailSettings mail, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         if (!await WorkspaceAccess.IsCurrent(principal, db, ct)) return Results.Unauthorized();
@@ -35,6 +35,7 @@ public static class Workspace
         var snapshot = new
         {
             user,
+            mailMode = mail.Mode,
             interviewers = await db.Accounts.Where(a => !restricted && a.Active && a.Role == Roles.Interviewer)
                 .OrderBy(a => a.FullName).Select(a => new { a.Id, a.FullName, a.Username }).ToListAsync(ct),
             jobs = await jobs.OrderByDescending(j => j.CreatedAt).ToListAsync(ct),

@@ -2,11 +2,11 @@
 
 [![HireTrack checks](https://github.com/gorkemdinler1/HireTrack/actions/workflows/checks.yml/badge.svg)](https://github.com/gorkemdinler1/HireTrack/actions/workflows/checks.yml)
 
-A Turkish-language applicant tracking system built with **C# · ASP.NET Core 10 · EF Core · PostgreSQL 17**. Personal accounts use JWT authentication, rotating refresh tokens and role-based authorization. Recruiters can shortlist candidates by skill, review PDF résumés, track applications on a Kanban board, schedule interviews, score completed interviews and compare candidates for a job.
+A Turkish-language applicant tracking system built with **C# · ASP.NET Core 10 · EF Core · PostgreSQL 17**. Personal accounts use JWT authentication, rotating refresh tokens and role-based authorization. Recruiters can shortlist candidates by skill, review PDF résumés, track applications on a Kanban board, schedule interviews, score completed interviews and compare candidates for a job. Hangfire schedules email invitations and reminders through a PostgreSQL outbox.
 
 ![Dashboard showing applications over time, the interview agenda and open positions](overview.png)
 
-[Comparison](comparison.png) · [Interview evaluation](evaluation.png) · [Mobile preview](mobile.png) · [API and integration checks](tests/Program.cs) · [Browser checks](tests/browser.py)
+[Email delivery](notifications.png) · [Comparison](comparison.png) · [Interview evaluation](evaluation.png) · [Mobile preview](mobile.png) · [API and integration checks](tests/Program.cs) · [Browser checks](tests/browser.py)
 
 ## Run locally
 
@@ -59,6 +59,34 @@ All three roles can change their own password. Admins cannot disable or demote t
 
 Use **Ctrl+K** or **⌘K** to find a candidate or job. The dashboard groups new applications by Istanbul calendar day and shows the next four scheduled interviews. The graph covers 7, 14 or 30 days.
 
+## Interview email and reminders
+
+Compose starts a local [Mailpit inbox](http://127.0.0.1:8025) in **sandbox** mode. It captures email on the Docker network. Only the inbox UI and API are published on loopback. Use fictional data on a trusted development machine.
+
+1. Sign in as Admin. Under **Kullanıcılar**, give an Interviewer account an optional email address.
+2. Add a new application and schedule a meeting at least 25 hours ahead with that account. The candidate receives a receipt. The candidate and interviewer each receive a separate invitation with a `mulakat.ics` calendar attachment. External interviewer names alone have no delivery address.
+3. Open **Mülakatlar → E-postalar** as Admin or HR. Select **Yenile** to refresh delivery states, then filter by recipient, notification type or status. The applicant profile has a log for that application only. Each view shows up to 250 recent entries.
+4. Expect four scheduled reminders for this example, one per recipient **24 hours** and **1 hour** before the interview. Booking inside either window skips that reminder. Messages show Türkiye time. Calendar entries use UTC.
+5. Cancel the interview after the invitations arrive. Pending reminders are skipped. Each cancellation refers to the recipient's original calendar event. Reassignment updates the reviewer invitations without duplicating the candidate's event. Closing an application cancels its pending interviews.
+
+![HireTrack delivery log showing invitations and scheduled reminders for fictional recipients](notifications.png)
+
+### Delivery settings
+
+| `Mail__Mode` | Behavior |
+| --- | --- |
+| `sandbox` | Compose default. Uses `mailpit:1025` in Compose or `127.0.0.1:1025` for a native run. Ignores SMTP credentials and relay host overrides. |
+| `off` | Native default. Does not start workers or create new mail. Stored jobs remain in PostgreSQL. |
+| `smtp` | Sends real mail. Supply `Mail__Host`, `Mail__Port`, `Mail__Sender`, `Mail__Username` and `Mail__Password` through the deployment environment. Port 465 uses implicit TLS. Other ports require STARTTLS, with 587 as the default. |
+
+Keep credentials outside source control. For live delivery use a separate database with demo data disabled, a verified sender and reviewed recipient addresses. The migration and demo seed send no mail. Changing delivery mode cannot convert sandbox mail into live deliveries.
+
+### Background processing
+
+The recruiting change and its outbox rows commit together. Hangfire stores jobs in PostgreSQL and receives only notification IDs. Two workers run in the web process. A startup and once-per-minute scan requeues due records if scheduling was interrupted. Workers check the delivery mode, appointment and reviewer again before sending. Reminders require a successful invitation before the reminder window.
+
+MailKit retries failed submissions after 15 and 60 seconds through Hangfire. After three attempts, Admin or HR can use **Tekrar dene** to start another cycle in the same mode. A row lock prevents concurrent jobs from sending the same pending entry. **Gönderildi** means the SMTP server accepted the message. A crash after acceptance and before the database commit can still cause a duplicate. Each retry keeps the same message ID.
+
 ## Candidate profiles and shortlisting
 
 **Admin and HR** can open a candidate in **Adaylar** and select **Yetenek ekle**. Enter a skill with Enter, paste a comma-separated list or pick a suggestion. The profile holds up to 20 distinct tags, each up to 40 characters. A person's skills and current CV appear across all their applications.
@@ -108,6 +136,9 @@ Open **Karşılaştır** as Admin or HR. A fresh demo starts with three .NET app
 | --- | --- |
 | [Program.cs](Program.cs) | HTTP pipeline, transactions and database startup |
 | [HireDb.cs](HireDb.cs) | EF Core entities, relationships and constraints |
+| [MailOutbox.cs](MailOutbox.cs) | Recipient selection, scheduling rules, history and manual retry |
+| [MailJobs.cs](MailJobs.cs) | Hangfire workers, recovery and MailKit SMTP delivery |
+| [MessageComposer.cs](MessageComposer.cs) | Plain text, HTML and iCalendar message generation |
 | [Hiring.cs](Hiring.cs) | Posting, application and interview commands |
 | [InterviewEvaluation.cs](InterviewEvaluation.cs) | Assessment, skill ratings and database constraints |
 | [Evaluations.cs](Evaluations.cs) | Author checks, revision conflicts and comparison averages |
@@ -127,8 +158,8 @@ Include `X-HireTrack: 1` on every write, including login. Use JSON for request b
 | POST / DELETE | `/api/session` | Sign in with username and password or sign out |
 | POST | `/api/session/refresh` | Rotate the refresh cookie and issue a JWT |
 | PUT | `/api/session/password` | Send currentPassword and newPassword, then sign in again |
-| GET / POST | `/api/users` | List or create accounts as Admin |
-| PUT | `/api/users/{id}` | Update fullName, role, active and optionally password as Admin |
+| GET / POST | `/api/users` | List or create accounts as Admin. Interviewers accept an optional email |
+| PUT | `/api/users/{id}` | Update fullName, role, active, interviewer email and optionally password as Admin |
 | GET | `/api/workspace` | Read jobs, candidates, applications, interviews and activities |
 | POST | `/api/jobs` | Open a position |
 | PUT | `/api/jobs/{id}/status` | Close or reopen for new applications |
@@ -145,6 +176,8 @@ Include `X-HireTrack: 1` on every write, including login. Use JSON for request b
 | POST | `/api/interviews/{id}/feedback` | Submit feedback text as the assigned Interviewer |
 | PUT | `/api/interviews/{id}/status` | Complete or cancel an interview |
 | PUT | `/api/interviews/{id}/evaluation` | Create or revise an assessment for a completed interview |
+| GET | `/api/notifications` | Read mode and latest 250 entries as Admin or HR. Optionally filter by `?applicationId=30` |
+| POST | `/api/notifications/{id}/retry` | Retry a failed message in the same mode as Admin or HR |
 | GET | `/api/comparisons?ids=30,33,37` | Compare 2–4 distinct application IDs for one job as Admin or HR. Use IDs from your workspace |
 | GET | `/health` | Check PostgreSQL connectivity |
 
@@ -172,7 +205,7 @@ New skill ratings must match a profile tag. Earlier ratings survive profile tag 
 
 ## Verification and scope
 
-GitHub Actions builds the Docker image and starts a disposable PostgreSQL database for every run. To reproduce the checks locally, use a **fresh demo database** with the credentials exported above, .NET 10 SDK and Python 3.12. Both suites create records.
+GitHub Actions builds the Docker image and starts disposable PostgreSQL and Mailpit services for every run. To reproduce the checks locally, use a **fresh demo database and empty Mailpit inbox** in sandbox mode with the credentials exported above, .NET 10 SDK and Python 3.12. Both suites create records and require sandbox mode.
 
 ```bash
 python -m pip install playwright
@@ -181,8 +214,8 @@ python tests/browser.py
 dotnet run --project tests/Checks.csproj -c Release
 ```
 
-The [C# access checks](tests/AccessChecks.cs) cover refresh rotation, replay, revocation, role restrictions, feedback and private fields. The recruiting suite checks simultaneous stage changes and scheduling conflicts. The [profile checks](tests/ProfileChecks.cs) verify tag limits, PDF validation, download integrity, access restrictions and document replacement. The [evaluation checks](tests/EvaluationChecks.cs) test authorship, competing edits, skill changes, multiple rounds, missing ratings and job boundaries. Playwright exercises all three roles, automatic refresh, mobile layouts, drag-and-drop, a generated two-page CV, filters, assessment editing and comparison.
+The [C# access checks](tests/AccessChecks.cs) cover refresh rotation, replay, revocation, role restrictions, feedback and private fields. The recruiting suite checks simultaneous stage changes and scheduling conflicts. The [profile checks](tests/ProfileChecks.cs) verify tag limits, PDF validation, download integrity, access restrictions and document replacement. The [evaluation checks](tests/EvaluationChecks.cs) test authorship, competing edits, skill changes, multiple rounds, missing ratings and job boundaries. The [mail checks](tests/MailChecks.cs) exercise scheduled delivery, notification access, reassignment and cancellation. Playwright inspects actual Mailpit messages and matching calendar event IDs. It also exercises all three roles, automatic refresh, mobile layouts, drag-and-drop, a generated two-page CV, filters, assessment editing and comparison.
 
-This portfolio demo supports one organization. The snapshot and single write lock suit small datasets. Before using real applicant data, configure end-to-end HTTPS, secure secret management, account recovery, malware scanning and retention policies. PDF validation and page rendering do not constitute a malware scan. Scheduling is internal and sends no external invitations.
+This portfolio demo supports one organization. The snapshot and single write lock suit small datasets. Before using real applicant data, configure end-to-end HTTPS, secure secret management, account recovery, malware scanning and retention policies. PDF validation and page rendering do not constitute a malware scan. Email notifications do not track bounces or calendar replies.
 
 Typography and icons are served locally under the [Manrope](wwwroot/manrope-LICENSE.txt) and [Lucide](wwwroot/lucide-LICENSE.txt) licenses.

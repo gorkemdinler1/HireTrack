@@ -29,14 +29,14 @@ public sealed class Passwords
 
 public static class Accounts
 {
-    public sealed record NewUser(string? Username, string? FullName, string? Role, string? Password);
-    public sealed record EditUser(string? FullName, string? Role, bool? Active, string? Password);
+    public sealed record NewUser(string? Username, string? FullName, string? Role, string? Password, string? Email);
+    public sealed record EditUser(string? FullName, string? Role, bool? Active, string? Password, string? Email);
     public sealed record ChangePassword(string? CurrentPassword, string? NewPassword);
 
     public static void Map(RouteGroupBuilder api, RouteGroupBuilder commands)
     {
         api.MapGet("/users", async (HireDb db, CancellationToken ct) => await db.Accounts.OrderBy(a => a.Id)
-            .Select(a => new UserInfo(a.Id, a.Username, a.FullName, a.Role, a.Active)).ToListAsync(ct))
+            .Select(a => new { a.Id, a.Username, a.FullName, a.Role, a.Active, a.Email }).ToListAsync(ct))
             .RequireAuthorization(Roles.Admin);
         commands.MapPost("/users", Create).RequireAuthorization(Roles.Admin);
         commands.MapPut("/users/{id:int}", Edit).RequireAuthorization(Roles.Admin);
@@ -66,6 +66,13 @@ public static class Accounts
         return name;
     }
 
+    private static string? ReviewerEmail(string role, string? value)
+    {
+        if (role != Roles.Interviewer || string.IsNullOrWhiteSpace(value)) return null;
+        var email = value.Trim().ToLowerInvariant();
+        return MailSettings.ValidAddress(email) ? email : throw new ApiError(400, "Geçerli bir e-posta adresi girin.");
+    }
+
     private static async Task<IResult> Create(NewUser input, HireDb db, Passwords passwords, CancellationToken ct)
     {
         var username = input.Username?.Trim() ?? "";
@@ -75,6 +82,7 @@ public static class Accounts
         if (await db.Accounts.AnyAsync(a => a.Username == username, ct))
             throw new ApiError(409, "Bu kullanıcı adı kullanımda.");
         var account = new Account { Username = username, FullName = FullName(input.FullName), Role = Role(input.Role) };
+        account.Email = ReviewerEmail(account.Role, input.Email);
         passwords.Set(account, input.Password);
         db.Accounts.Add(account);
         await db.SaveChangesAsync(ct);
@@ -82,16 +90,19 @@ public static class Accounts
     }
 
     private static async Task<IResult> Edit(int id, EditUser input, ClaimsPrincipal principal, HireDb db,
-        Passwords passwords, CancellationToken ct)
+        Passwords passwords, MailOutbox mail, CancellationToken ct)
     {
         // Admins can never remove their own access, including the last active admin.
         if (id == principal.UserId()) throw new ApiError(409, "Kendi hesabınızı bu ekrandan değiştiremezsiniz.");
         var account = await db.Accounts.FindAsync([id], ct) ?? throw new ApiError(404, "Kullanıcı bulunamadı.");
+        var oldAddress = account.Active ? account.Email : null;
         account.FullName = FullName(input.FullName);
         account.Role = Role(input.Role);
+        account.Email = ReviewerEmail(account.Role, input.Email);
         account.Active = input.Active ?? throw new ApiError(400, "Hesap durumunu seçin.");
         if (!string.IsNullOrEmpty(input.Password)) passwords.Set(account, input.Password);
         await db.SaveChangesAsync(ct);
+        if (oldAddress != (account.Active ? account.Email : null)) await mail.ReviewerChanged(id, ct);
         await RevokeAll(id, db, ct);
         return Results.Ok(new { id });
     }

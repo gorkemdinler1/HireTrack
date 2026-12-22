@@ -15,6 +15,7 @@ public sealed class Account
 {
     public int Id { get; set; }
     public required string Username { get; set; }
+    public string? Email { get; set; }
     public required string FullName { get; set; }
     public required string Role { get; set; }
     public bool Active { get; set; } = true;
@@ -49,6 +50,7 @@ internal static class IdentityModel
         var accounts = model.Entity<Account>();
         accounts.HasIndex(a => a.Username).IsUnique();
         accounts.Property(a => a.Username).HasMaxLength(32);
+        accounts.Property(a => a.Email).HasMaxLength(254);
         accounts.Property(a => a.FullName).HasMaxLength(100);
         accounts.ToTable(t => t.HasCheckConstraint("CK_Role", """ "Role" IN ('Admin','HR','Interviewer') """));
 

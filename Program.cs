@@ -9,6 +9,7 @@ builder.Services.AddDbContext<HireDb>(o => o.UseNpgsql(
     builder.Configuration.GetConnectionString("Hire") ??
     throw new InvalidOperationException("Set ConnectionStrings__Hire to the PostgreSQL connection string.")));
 builder.Services.AddWorkspaceAccess(builder.Configuration);
+builder.Services.AddInterviewMail(builder.Configuration);
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 64 * 1024);
 var app = builder.Build();
 
@@ -24,6 +25,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await tx.CommitAsync();
 }
 
+app.StartInterviewMail();
 app.UseRouting();
 app.Use(async (ctx, next) =>
 {
@@ -70,6 +72,7 @@ WorkspaceAccess.MapSessions(app.MapGroup("/api/session").AddEndpointFilter(Write
 Accounts.Map(api, commands);
 Hiring.Map(commands);
 Evaluations.Map(api, commands);
+MailOutbox.Map(api, commands);
 var uploads = api.MapGroup("/candidates")
     .RequireAuthorization(Roles.Recruiting)
     .AddEndpointFilter(CandidateProfiles.PrepareUpload)
@@ -89,7 +92,10 @@ static async ValueTask<object?> WriteTransaction(EndpointFilterInvocationContext
         !await WorkspaceAccess.IsCurrent(http.User, db, ct))
         return Results.Unauthorized();
     var response = await next(context);
+    var mail = http.RequestServices.GetRequiredService<MailOutbox>();
+    await mail.Flush(ct);
     await tx.CommitAsync(ct);
+    mail.Schedule();
     return response;
 }
 

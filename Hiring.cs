@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Net.Mail;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 
@@ -67,7 +66,7 @@ public static class Hiring
         return Results.Ok(new { job.Id });
     }
 
-    private static async Task<IResult> Apply(NewApplication input, HireDb db, CancellationToken ct)
+    private static async Task<IResult> Apply(NewApplication input, HireDb db, MailOutbox mail, CancellationToken ct)
     {
         var job = await db.Jobs.FindAsync([input.JobId], ct) ?? throw new ApiError(404, "İlan bulunamadı.");
         if (!job.IsOpen) throw new ApiError(409, "Bu ilan yeni başvurulara kapalı.");
@@ -88,8 +87,7 @@ public static class Hiring
         else
         {
             var email = Field(input.Email, "E-posta", 254).ToLowerInvariant();
-            if (!MailAddress.TryCreate(email, out var parsed) || parsed.Address != email ||
-                !parsed.Host.Contains('.') || parsed.Host.EndsWith('.') || email.Any(char.IsWhiteSpace))
+            if (!MailSettings.ValidAddress(email))
                 throw new ApiError(400, "Geçerli bir e-posta adresi girin.");
             if (await db.Candidates.AnyAsync(c => c.Email == email, ct))
                 throw new ApiError(409, "Bu e-posta adresi kayıtlı. Kayıtlı aday listesinden seçim yapın.");
@@ -114,12 +112,13 @@ public static class Hiring
         };
         db.Applications.Add(application);
         await db.SaveChangesAsync(ct);
+        await mail.Received(application.Id, ct);
         Log(db, application, "applied", "Başvuru oluşturuldu.", now);
         await db.SaveChangesAsync(ct);
         return Results.Json(new { application.Id, candidateId }, statusCode: 201);
     }
 
-    private static async Task<IResult> Move(int id, MoveApplication input, HireDb db, CancellationToken ct)
+    private static async Task<IResult> Move(int id, MoveApplication input, HireDb db, MailOutbox mail, CancellationToken ct)
     {
         var application = await FindApplication(db, id, ct);
         if (input.Stage is null || input.ExpectedStage is null ||
@@ -139,6 +138,7 @@ public static class Hiring
                 .Where(i => i.ApplicationId == id && i.Status == "scheduled").ToListAsync(ct);
             foreach (var interview in pending)
             {
+                await mail.Close(interview.Id, reviewersOnly: false, cancel: true, ct);
                 interview.Status = "cancelled";
                 LogInterview(db, application, interview, now);
             }
@@ -155,7 +155,7 @@ public static class Hiring
         return Results.Json(new { note.Id }, statusCode: 201);
     }
 
-    private static async Task<IResult> Schedule(NewInterview input, HireDb db, CancellationToken ct)
+    private static async Task<IResult> Schedule(NewInterview input, HireDb db, MailOutbox mail, CancellationToken ct)
     {
         var application = await FindApplication(db, input.ApplicationId, ct);
         EnsureActive(application);
@@ -180,6 +180,7 @@ public static class Hiring
         db.Interviews.Add(interview);
         LogInterview(db, application, interview, now);
         await db.SaveChangesAsync(ct);
+        await mail.Invite(interview, includeCandidate: true, ct);
         return Results.Json(new { interview.Id }, statusCode: 201);
     }
 
@@ -212,15 +213,18 @@ public static class Hiring
             .Select(a => a.FullName).SingleOrDefaultAsync(ct)
         ?? throw new ApiError(400, "Aktif bir görüşmeci hesabı seçin.");
 
-    private static async Task<IResult> Assign(int id, Assignment input, HireDb db, CancellationToken ct)
+    private static async Task<IResult> Assign(int id, Assignment input, HireDb db, MailOutbox mail, CancellationToken ct)
     {
         var interview = await db.Interviews.FindAsync([id], ct) ?? throw new ApiError(404, "Mülakat bulunamadı.");
         if (interview.Status != "scheduled")
             throw new ApiError(409, "Yalnızca planlanmış mülakatlara görüşmeci atanabilir.");
         var application = await FindApplication(db, interview.ApplicationId, ct);
+        if (interview.InterviewerId == input.InterviewerId) return Results.Ok(new { id });
         interview.Interviewer = await HostName(input.InterviewerId, db, ct);
         interview.InterviewerId = input.InterviewerId;
         await CheckConflicts(db, interview, application, ct);
+        await mail.Close(id, reviewersOnly: true, cancel: true, ct);
+        await mail.Invite(interview, includeCandidate: false, ct);
         Log(db, application, "interview", $"Görüşmeci atandı · {interview.Interviewer}", DateTimeOffset.UtcNow);
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { id });
@@ -251,7 +255,7 @@ public static class Hiring
         return Results.Json(new { entry.Id }, statusCode: 201);
     }
 
-    private static async Task<IResult> SetInterviewStatus(int id, InterviewStatus input, ClaimsPrincipal principal, HireDb db, CancellationToken ct)
+    private static async Task<IResult> SetInterviewStatus(int id, InterviewStatus input, ClaimsPrincipal principal, HireDb db, MailOutbox mail, CancellationToken ct)
     {
         if (input.Status is not ("completed" or "cancelled"))
             throw new ApiError(400, "Geçerli bir mülakat durumu seçin.");
@@ -264,6 +268,7 @@ public static class Hiring
             throw new ApiError(409, "Henüz başlamamış bir mülakat tamamlanamaz.");
 
         var application = await FindApplication(db, interview.ApplicationId, ct);
+        await mail.Close(id, reviewersOnly: false, cancel: input.Status == "cancelled", ct);
         interview.Status = input.Status;
         LogInterview(db, application, interview, now);
         await db.SaveChangesAsync(ct);
