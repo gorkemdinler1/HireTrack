@@ -265,7 +265,9 @@ header .current:hover {
   flex-shrink: 0;
 }
 .team {
-  margin-left: 10px;
+  min-height: 0;
+  padding: 0;
+  margin-left: 6px;
   background: #d6d2ff;
 }
 .quick {
@@ -745,7 +747,7 @@ main {
   overflow-wrap: anywhere;
 }
 .meeting {
-  grid-template-columns: 1.2fr 1fr 1fr 120px 102px;
+  grid-template-columns: 1.2fr 1fr 1fr 108px 142px;
 }
 .meeting button {
   justify-content: start;
@@ -1242,7 +1244,6 @@ fieldset {
   }
 }
 @media (max-width: 370px) {
-  .tools .team,
   .session > svg,
   .stat > svg {
     display: none;
@@ -1295,5 +1296,195 @@ fieldset {
     top: 0;
     background: inherit;
     z-index: 1;
+  }
+}
+#actions:empty {
+  display: none;
+}
+.tools button.team:hover {
+  background: #edeaff;
+  color: #4b36c2;
+}
+.roleCards {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 20px;
+}
+.roleCard {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: start;
+  gap: 13px;
+  text-align: left;
+  white-space: normal;
+  padding: 20px;
+}
+.roleCard .tile {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+.roleCard strong {
+  font-size: 16px;
+}
+.roleCard small {
+  margin-left: auto;
+  border-radius: 20px;
+  background: var(--bg);
+  padding: 5px 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.roleCard > span:last-child {
+  font-size: 13px;
+  color: var(--soft);
+  line-height: 1.6;
+  font-weight: 500;
+}
+.roleCard.chosen {
+  border-color: var(--purple);
+  box-shadow: 0 0 0 1px var(--purple);
+}
+.users > .cardTitle {
+  padding-bottom: 18px;
+}
+.userRow {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) 1fr 1fr 121px;
+  padding: 17px 24px;
+  border-top: 1px solid var(--line);
+  align-items: center;
+  gap: 10px;
+}
+.userRow button {
+  justify-self: end;
+  font-size: 13px;
+}
+.userRole {
+  font-size: 13px;
+  font-weight: 700;
+}
+.warning,
+button.unassigned {
+  color: #985812;
+}
+.warning {
+  grid-column: 1/-1;
+}
+#edit label {
+  min-width: 0;
+}
+#edit #hint {
+  margin-top: -9px;
+}
+.compact > .flex {
+  flex: 1 1 185px;
+}
+@media (max-width: 1150px) {
+  nav button {
+    padding-inline: 8px;
+  }
+}
+@media (min-width: 961px) and (max-width: 1040px) {
+  header nav button {
+    font-size: 12px;
+  }
+  .tools {
+    gap: 4px;
+  }
+}
+@media (max-width: 830px) {
+  .roleCards {
+    gap: 10px;
+  }
+  .roleCard {
+    padding: 14px;
+  }
+  .roleCard .tile {
+    height: 32px;
+    width: 32px;
+  }
+  .roleCard .flex {
+    gap: 8px;
+  }
+  .roleCard strong {
+    font-size: 14px;
+  }
+  .roleCard small {
+    padding: 5px 7px;
+  }
+}
+@media (max-width: 720px) {
+  .roleCards {
+    display: none;
+  }
+  .userRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 14px;
+  }
+  .userRow > .flex {
+    grid-column: 1;
+  }
+  .userRow .userRole {
+    grid-row: 2;
+    padding-left: 46px;
+    font-size: 12px;
+    color: var(--soft);
+  }
+  .userRow .tag {
+    justify-self: end;
+  }
+  .userRow button {
+    padding: 6px 9px;
+    min-height: 32px;
+    font-size: 12px;
+  }
+  .meeting > .flex:last-child {
+    gap: 5px;
+  }
+  .meeting > .flex:last-child button {
+    width: 34px;
+    min-height: 34px;
+    padding: 6px;
+  }
+  .compact > .info {
+    flex-basis: 100%;
+  }
+  .filters select {
+    width: 0;
+  }
+}
+@media (max-width: 420px) {
+  nav button {
+    font-size: 10px;
+    letter-spacing: -0.2px;
+    padding-inline: 0;
+  }
+  #top .tools {
+    gap: 3px;
+  }
+  .tools button:not(.team) {
+    padding-inline: 6px;
+  }
+  .body .end {
+    flex-wrap: wrap;
+  }
+  #access {
+    padding: 24px;
+  }
+}
+@media (max-width: 360px) {
+  nav button {
+    font-size: 9px;
+    letter-spacing: -0.25px;
+  }
+  .tools button:not(.team) {
+    padding-inline: 4px;
+  }
+  .body {
+    padding-inline: 14px;
   }
 }

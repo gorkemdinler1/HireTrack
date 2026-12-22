@@ -30,7 +30,18 @@ const pages = {
   jobs: ["İlanlar", "briefcase-business"],
   people: ["Adaylar", "users"],
   calendar: ["Mülakatlar", "calendar-days"],
+  users: ["Kullanıcılar", "shield-check"],
 };
+const roles = {
+  Admin: "Kullanıcıları ve tüm işe alım süreçlerini yönetir.",
+  HR: "İlanları, başvuruları ve mülakatları yönetir.",
+  Interviewer:
+    "Kendisine atanan mülakatları görür, tamamlar ve geri bildirim yazar.",
+};
+const isAdmin = () => data?.user.role === "Admin";
+const isInterviewer = () => data?.user.role === "Interviewer";
+const availablePage = (id) =>
+  isInterviewer() ? id === "calendar" : id !== "users" || isAdmin();
 const active = (a) => !["hired", "rejected"].includes(a.stage);
 const tag = (s) =>
   `<span class="tag ${s}">${stages[s] || modes[s] || (s === "open" ? "Açık" : "Kapalı")}</span>`;
@@ -84,38 +95,91 @@ function toast(text) {
   $("toast").hidden = false;
   toastTimer = setTimeout(() => ($("toast").hidden = true), 3200);
 }
+let sessionVersion = 0;
 function lock() {
+  sessionVersion++;
   $("modal").close();
   $("modal").replaceChildren();
   $("login").hidden = false;
   $("shell").hidden = true;
   $("content").replaceChildren();
   $("top").replaceChildren();
+  $("actions").replaceChildren();
   $("access").reset();
+  $("access").querySelector("[role=alert]").textContent = "";
   data = null;
-  $("access").elements.password.focus();
+  view = "home";
+  jobFilter = stateFilter = search = "";
+  document.title = "HireTrack · Giriş";
+  $("access").elements.username.focus();
 }
-async function api(path, body, method = body ? "POST" : "GET") {
-  const res = await fetch("/api/" + path, {
+const sessionEvents =
+  typeof BroadcastChannel === "undefined"
+    ? null
+    : new BroadcastChannel("hiretrack-session");
+if (sessionEvents) sessionEvents.onmessage = () => lock();
+
+function request(path, body, method) {
+  return fetch("/api/" + path, {
     method,
     body: body ? JSON.stringify(body) : undefined,
     headers: { "X-HireTrack": "1", "Content-Type": "application/json" },
   });
-  if (res.status === 401 && path !== "session") lock();
+}
+let renewal;
+async function renewSession() {
+  if (!renewal) {
+    // A waiting tab may already have a fresh cookie by the time it owns the lock.
+    const rotate = async () => {
+      const check = await request("workspace", null, "GET");
+      const result =
+        check.status === 401
+          ? await request("session/refresh", {}, "POST")
+          : check;
+      if (!result.ok) return false;
+      const { user } = await result.json();
+      return !data || user.id === data.user.id;
+    };
+    renewal = (
+      navigator.locks
+        ? navigator.locks.request("hiretrack-session", rotate)
+        : rotate()
+    ).finally(() => (renewal = null));
+  }
+  return renewal;
+}
+async function api(path, body, method = body ? "POST" : "GET") {
+  // Ignore late responses and never replay a write after a sign-out in another tab.
+  const version = sessionVersion;
+  const ensureSameSession = () => {
+    if (version !== sessionVersion) throw new Error("Oturum değişti.");
+  };
+  let res = await request(path, body, method);
+  ensureSameSession();
+  if (res.status === 401 && path !== "session") {
+    const renewed = await renewSession();
+    ensureSameSession();
+    if (renewed) res = await request(path, body, method);
+  }
   const result = await res.json().catch(() => null);
+  ensureSameSession();
+  if (res.status === 401 && path !== "session") lock();
   if (!res.ok)
     throw new Error(
       result?.detail ||
         (res.status === 429
           ? "Çok fazla deneme. Bir dakika bekleyin."
           : res.status === 401
-            ? "Giriş yapın."
-            : "İşlem tamamlanamadı. Tekrar deneyin."),
+            ? "Lütfen tekrar giriş yapın."
+            : res.status === 403
+              ? "Bu işlem için yetkiniz yok."
+              : "İşlem tamamlanamadı. Tekrar deneyin."),
     );
   return result;
 }
 async function reload() {
   const snapshot = await api("workspace");
+  if (snapshot.user.role === "Admin") snapshot.users = await api("users");
   const index = (rows) => new Map(rows.map((item) => [item.id, item]));
   const candidates = index(snapshot.candidates),
     jobs = index(snapshot.jobs),
@@ -143,26 +207,32 @@ function go(page, job = "", filter = "") {
   window.scrollTo(0, 0);
 }
 function render() {
-  document.title = pages[view][0] + " · HireTrack";
+  if (!availablePage(view)) view = isInterviewer() ? "calendar" : "home";
+  const title = isInterviewer() ? "Mülakatlarım" : pages[view][0];
+  document.title = title + " · HireTrack";
   $("top").innerHTML =
     `<a href="/" class="brand"><img src="/mark.svg" alt=""> HireTrack</a><nav>${Object.entries(
       pages,
     )
+      .filter(([id]) => availablePage(id))
       .map(([id, [label, i]]) =>
         button("go:" + id, icon(i) + label, view === id ? "current" : ""),
       )
       .join("")}</nav>
-  <div class="tools">${button("find", icon("search") + "<kbd>Ctrl K</kbd>", "quick", "Ara")}
+  <div class="tools">${isInterviewer() ? "" : button("find", icon("search") + "<kbd>Ctrl K</kbd>", "quick", "Ara")}
   ${button("refresh", icon("refresh-cw"), "bare", "Yenile")}
-  <span class="team">İK</span>${button("out", icon("log-out"), "bare", "Çıkış yap")}</div>`;
-  $("title").textContent = view === "home" ? "İşe alım özeti" : pages[view][0];
+  ${button("account", initials(data.user.fullName), "team", "Hesabım · " + data.user.fullName + " · " + data.user.role)}${button("out", icon("log-out"), "bare", "Çıkış yap")}</div>`;
+  $("title").textContent = view === "home" ? "İşe alım özeti" : title;
   $("sub").innerHTML =
     view === "home"
       ? icon("calendar-days", 15) + date(Date.now(), { dateStyle: "full" })
       : {
           jobs: "Pozisyonları ve başvuru dağılımlarını inceleyin.",
           people: "Her başvurunun aşamasını ve notlarını takip edin.",
-          calendar: "Tüm saatler Türkiye saatiyle gösterilir.",
+          calendar: isInterviewer()
+            ? "Size atanan mülakatlar Türkiye saatiyle gösterilir."
+            : "Tüm saatler Türkiye saatiyle gösterilir.",
+          users: "Ekip üyelerinin rollerini ve hesap erişimlerini yönetin.",
         }[view];
   const newApp = button(
     "apply",
@@ -179,7 +249,12 @@ function render() {
     home: newApp + newJob,
     jobs: newJob,
     people: plan + newApp,
-    calendar: plan,
+    calendar: isInterviewer() ? "" : plan,
+    users: button(
+      "newUser",
+      icon("user-round-plus") + "Kullanıcı ekle",
+      "primary",
+    ),
   }[view];
   if (view === "home") {
     dashboard();
@@ -188,11 +263,18 @@ function render() {
   const filters = {
     jobs: { open: "Açık", closed: "Kapalı" },
     people: { active: "Aktif", ...stages },
-    calendar: modes,
+    calendar: isInterviewer()
+      ? { scheduled: modes.scheduled, completed: modes.completed }
+      : modes,
+    users: { active: "Aktif", inactive: "Pasif" },
   };
+  const userPage = view === "users";
+  const groups = userPage
+    ? [["", "Tüm roller"], ...Object.keys(roles).map((r) => [r, r])]
+    : [["", "Tüm ilanlar"], ...data.jobs.map((j) => [j.id, j.title])];
   $("content").innerHTML =
-    `<div class="filters"><label class="search">${icon("search")}<input type="search" id="query" placeholder="${view === "jobs" ? "İlan veya departman" : "Aday veya pozisyon"} ara" aria-label="Ara" value="${esc(search)}"></label>
-  ${view === "jobs" ? "" : `<select id="jobFilter" aria-label="Pozisyon">${options([["", "Tüm ilanlar"], ...data.jobs.map((j) => [j.id, j.title])], jobFilter)}</select>`}
+    `<div class="filters"><label class="search">${icon("search")}<input type="search" id="query" placeholder="${userPage ? "Ad veya kullanıcı adı" : view === "jobs" ? "İlan veya departman" : "Aday veya pozisyon"} ara" aria-label="Ara" value="${esc(search)}"></label>
+  ${view === "jobs" ? "" : `<select id="jobFilter" aria-label="${userPage ? "Rol" : "Pozisyon"}">${options(groups, jobFilter)}</select>`}
   <select id="stateFilter" aria-label="Durum">${options([["", view === "people" ? "Tüm aşamalar" : "Tüm durumlar"], ...Object.entries(filters[view])], stateFilter)}</select>
   ${view === "people" ? `<div class="tabs">${button("layout:board", icon("columns-3"), layout === "board" ? "chosen" : "", "Pano")}${button("layout:list", icon("list"), layout === "list" ? "chosen" : "", "Liste")}</div>` : ""}</div><div id="results"></div>`;
   $("query").oninput = (e) => {
@@ -219,7 +301,15 @@ function matches(a, q) {
 function results() {
   const q = fold(search.trim()),
     f = stateFilter;
-  if (view === "jobs") {
+  if (view === "users") {
+    const rows = data.users.filter(
+      (u) =>
+        (!jobFilter || u.role === jobFilter) &&
+        (!f || u.active === (f === "active")) &&
+        fold(u.fullName + " " + u.username).includes(q),
+    );
+    $("results").innerHTML = userTable(rows);
+  } else if (view === "jobs") {
     const jobs = data.jobs.filter(
       (j) =>
         (!f || j.isOpen === (f === "open")) &&
@@ -248,8 +338,15 @@ function results() {
     const past = rows.filter((i) => !future.has(i)).reverse();
     $("results").innerHTML = rows.length
       ? agenda("Yaklaşan mülakatlar", upcoming) +
-        agenda("Geçmiş ve iptal edilenler", past)
-      : blank("Bu seçimde mülakat yok.");
+        agenda(
+          isInterviewer() ? "Geçmiş mülakatlar" : "Geçmiş ve iptal edilenler",
+          past,
+        )
+      : blank(
+          isInterviewer() && !data.interviews.length
+            ? "Henüz size atanmış bir mülakat yok."
+            : "Bu seçimde mülakat yok.",
+        );
   }
 }
 
@@ -443,11 +540,81 @@ function agenda(label, rows) {
         .join("")}</div>`
     : "";
 }
+
 function meetingActions(i) {
-  if (i.status !== "scheduled") return "";
-  return (
-    (Date.parse(i.startsAt) <= Date.now()
+  const started = Date.parse(i.startsAt) <= Date.now();
+  const scheduled = i.status === "scheduled";
+  const complete =
+    started && scheduled
       ? button("finish:" + i.id, icon("check"), "", "Tamamla")
-      : "") + button("cancel:" + i.id, icon("x"), "", "Mülakatı iptal et")
+      : "";
+  if (isInterviewer()) {
+    return (
+      complete +
+      (started && i.status !== "cancelled"
+        ? button(
+            "feedback:" + i.id,
+            icon("clipboard-pen-line"),
+            "",
+            "Geri bildirim ekle",
+          )
+        : "")
+    );
+  }
+  if (!scheduled) return "";
+  const needsAssignment =
+    i.interviewerId && !byId(data.interviewers, i.interviewerId);
+  return (
+    complete +
+    button(
+      "assign:" + i.id,
+      icon("user-round-cog"),
+      needsAssignment ? "unassigned" : "",
+      needsAssignment
+        ? "Görüşmeci hesabı pasif. Yeniden atayın."
+        : "Görüşmeci ata",
+    ) +
+    button("cancel:" + i.id, icon("x"), "", "Mülakatı iptal et")
   );
+}
+function userTable(rows) {
+  const assignments = new Map();
+  for (const i of data.interviews) {
+    if (i.status === "scheduled" && i.interviewerId)
+      assignments.set(
+        i.interviewerId,
+        (assignments.get(i.interviewerId) || 0) + 1,
+      );
+  }
+  const roleCards = Object.entries(roles)
+    .map(([role, description], index) => {
+      const count = data.users.filter(
+        (u) => u.role === role && u.active,
+      ).length;
+      const symbol = ["shield-check", "briefcase-business", "calendar-clock"][
+        index
+      ];
+      return button(
+        "role:" + role,
+        `<span class="flex"><span class="tile c${index}">${icon(symbol, 21)}</span><strong>${role}</strong><small>${count} aktif</small></span><span>${description}</span>`,
+        "card roleCard" + (role === jobFilter ? " chosen" : ""),
+      );
+    })
+    .join("");
+  const lines = rows
+    .map((u) => {
+      const self = u.id === data.user.id;
+      const total = assignments.get(u.id);
+      return `<div class="userRow">
+      <span class="flex">${avatar({ id: u.id, name: u.fullName })}${info(u.fullName, "@" + u.username)}</span>
+      <span class="userRole">${esc(u.role)}</span>
+      <span class="tag ${u.active ? "open" : "closed"}">${u.active ? "Aktif" : "Pasif"}</span>
+      ${self ? button("account", "Hesabım", "link") : button("user:" + u.id, icon("edit", 16) + "Düzenle", "editUser")}
+      ${total && (!u.active || u.role !== "Interviewer") ? `<small class="warning">${total} planlı mülakata yeni görüşmeci atayın.</small>` : ""}
+    </div>`;
+    })
+    .join("");
+  return `<div class="roleCards">${roleCards}</div>
+    <section class="card users"><div class="cardTitle"><h2>Ekip üyeleri</h2><small>${rows.length} hesap</small></div>
+    ${lines || blank("Bu seçimde kullanıcı yok.")}</section>`;
 }

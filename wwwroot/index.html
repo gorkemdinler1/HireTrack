@@ -14,13 +14,23 @@
     <section id="login" hidden>
       <form id="access">
         <div class="brand"><img src="/mark.svg" alt="" /> HireTrack</div>
-        <h1>Çalışma alanına giriş</h1>
-        <p>İlanlarınızı, adaylarınızı ve mülakatlarınızı yönetin.</p>
+        <h1>Hesabınıza giriş yapın</h1>
+        <p>İşe alım çalışma alanınıza devam edin.</p>
         <label
-          >Çalışma alanı parolası<input
+          >Kullanıcı adı<input
+            name="username"
+            autocomplete="username"
+            autocapitalize="none"
+            spellcheck="false"
+            maxlength="32"
+            required
+        /></label>
+        <label
+          >Parola<input
             name="password"
             type="password"
             autocomplete="current-password"
+            maxlength="128"
             required
         /></label>
         <p role="alert"></p>
