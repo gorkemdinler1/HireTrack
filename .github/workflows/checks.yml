@@ -1,0 +1,39 @@
+name: HireTrack checks
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Generate credentials for this run
+        run: |
+          for key in POSTGRES_PASSWORD HireTrack__Password; do
+            value=$(openssl rand -hex 24)
+            echo "::add-mask::$value"
+            echo "$key=$value" >> "$GITHUB_ENV"
+          done
+      - name: Install Chromium
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium --only-shell
+      - name: Build web image and wait for PostgreSQL and API readiness
+        run: docker compose up --build -d --wait --wait-timeout 180
+      - name: Exercise the seeded workspace in Chromium
+        run: python tests/browser.py
+      - name: Check API and database invariants
+        run: dotnet run --project tests/Checks.csproj -c Release
+      - if: failure()
+        run: docker compose logs --tail 80
+      - if: always()
+        run: docker compose down -v
