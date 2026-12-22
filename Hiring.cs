@@ -226,7 +226,7 @@ public static class Hiring
         return Results.Ok(new { id });
     }
 
-    private static async Task<Interview> VisibleInterview(int id, ClaimsPrincipal principal, HireDb db, CancellationToken ct)
+    internal static async Task<Interview> VisibleInterview(int id, ClaimsPrincipal principal, HireDb db, CancellationToken ct)
     {
         var query = db.Interviews.AsQueryable();
         if (principal.IsInRole(Roles.Interviewer))
@@ -281,7 +281,7 @@ public static class Hiring
             throw new ApiError(409, "Bu başvurunun işe alım süreci sonuçlandı.");
     }
 
-    private static Activity Log(HireDb db, Application application, string kind, string text, DateTimeOffset now)
+    internal static Activity Log(HireDb db, Application application, string kind, string text, DateTimeOffset now)
     {
         application.UpdatedAt = now;
         var activity = new Activity { ApplicationId = application.Id, Kind = kind, Text = text, CreatedAt = now };
@@ -312,7 +312,7 @@ public static class Hiring
         return timestamp.ToUniversalTime();
     }
 
-    private static string Field(string? value, string title, int limit = 100, bool optional = false)
+    internal static string Field(string? value, string title, int limit = 100, bool optional = false)
     {
         var text = value?.Trim() ?? "";
         if (!optional && text.Length == 0) throw new ApiError(400, $"{title} alanını doldurun.");
@@ -322,7 +322,7 @@ public static class Hiring
     }
 
     // Match both Turkish and ASCII spellings of uppercase i, regardless of the host's locale.
-    private static string NameKey(string name) =>
+    internal static string NameKey(string name) =>
         string.Join(' ', name.Normalize().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             .Replace('İ', 'I').Replace('ı', 'I').ToUpperInvariant();
 }

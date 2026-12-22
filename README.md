@@ -2,11 +2,11 @@
 
 [![HireTrack checks](https://github.com/gorkemdinler1/HireTrack/actions/workflows/checks.yml/badge.svg)](https://github.com/gorkemdinler1/HireTrack/actions/workflows/checks.yml)
 
-A Turkish-language applicant tracking system built with **C# · ASP.NET Core 10 · EF Core · PostgreSQL 17**. Personal accounts use JWT authentication, rotating refresh tokens and role-based authorization. Recruiters can shortlist candidates by skill, review PDF résumés, track applications on a Kanban board, schedule interviews and record hiring decisions.
+A Turkish-language applicant tracking system built with **C# · ASP.NET Core 10 · EF Core · PostgreSQL 17**. Personal accounts use JWT authentication, rotating refresh tokens and role-based authorization. Recruiters can shortlist candidates by skill, review PDF résumés, track applications on a Kanban board, schedule interviews, score completed interviews and compare candidates for a job.
 
 ![Dashboard showing applications over time, the interview agenda and open positions](overview.png)
 
-[Mobile preview](mobile.png) · [API and integration checks](tests/Program.cs) · [Browser checks](tests/browser.py)
+[Comparison](comparison.png) · [Interview evaluation](evaluation.png) · [Mobile preview](mobile.png) · [API and integration checks](tests/Program.cs) · [Browser checks](tests/browser.py)
 
 ## Run locally
 
@@ -22,9 +22,9 @@ Sign in at [HireTrack](http://127.0.0.1:5080) as **admin** using the value of `H
 
 **Upgrading from the shared-password release?** Keep your current `POSTGRES_PASSWORD` and database volume. Replace the old `HireTrack__Password` variable with a new, private `HireTrack__AdminPassword` of 12–128 characters. Rebuild with the Compose command above. Existing jobs and interviews are retained. Prior session cookies no longer work. Earlier interviews have a display name only. Assign an account explicitly to grant access.
 
-- Compose binds the app to localhost. Migrations run on startup. To upgrade the JWT release, reuse your existing secrets and volume and run `docker compose up --build -d --wait`. Existing candidates start with empty skill lists and no CV.
+- Compose binds the app to localhost. Migrations run on startup. To upgrade, retain your existing secrets and volume and run `docker compose up --build -d --wait`. Existing interviews stay unrated until someone evaluates them.
 - The Docker image includes Poppler, fonts and util-linux. For a native Linux installation, provide `/usr/bin/pdfinfo`, `/usr/bin/pdftoppm` and `/usr/bin/prlimit`.
-- Demo mode populates an empty workspace with 6 jobs, 45 fictional applicants and 16 interviews. Set `HireTrack__Demo=false` before the first run for an empty workspace. Changing this flag preserves existing data.
+- Demo mode populates an empty workspace with 6 jobs, 45 fictional applicants, 18 interviews and 4 evaluations. Set `HireTrack__Demo=false` before the first run for an empty workspace. Changing this flag preserves existing data.
 - Stop with `docker compose down`. The named volume retains records.
 
 ## Accounts and permissions
@@ -34,8 +34,8 @@ In **Kullanıcılar → Kullanıcı ekle**, create an HR account and an Intervie
 | Role | Permissions |
 | --- | --- |
 | Admin | Manage recruiting and accounts, assign roles, reset another user's password, activate or deactivate accounts. |
-| HR | Manage jobs, candidates, applications, notes and scheduling. View interviewer feedback. |
-| Interviewer | See only assigned, non-cancelled interviews and the linked application, role and limited candidate profile. Record feedback and complete an interview after it starts. |
+| HR | Manage jobs, candidates, applications, notes and scheduling. View feedback, compare applicants and record external interview results. |
+| Interviewer | See only assigned, non-cancelled interviews and the linked application, role and limited candidate profile. Record feedback, complete a started interview and evaluate it. |
 
 ![Administration screen with role descriptions and account controls](users.png)
 
@@ -76,6 +76,26 @@ Use **CV yükle** to attach one unencrypted PDF up to 5 MiB and 10 pages. Choose
 
 </details>
 
+## Interview evaluation and candidate comparison
+
+Open **Karşılaştır** as Admin or HR. A fresh demo starts with three .NET applicants and four assessments. Select two to four applicants for the same job, or use **Karşılaştır** on a profile to start with that application. Click a name in the comparison to open its interview history. Search covers names and profile skills.
+
+![Three applicants for the same job, with technical averages, skill ratings and reviewer notes](comparison.png)
+
+### Record an assessment
+
+1. Under **Mülakatlar**, mark a started interview complete. Use **Değerlendir** from the meeting or candidate profile. To try this immediately on a fresh demo, open **Berk Duman** as Admin. His completed interview has an external interviewer and no assessment yet.
+2. Rate technical knowledge, problem solving, practical work and communication from 1 (beginner) to 5 (expert). Score individual skills only when observed. Record a concrete strength and a development area.
+3. Save to update the profile and comparison. Each interview has one current assessment. The assigned interviewer writes it. For an external interview with no assigned account, Admin or HR records it. Only its original author can revise it. Each save adds an event to the application timeline.
+
+![Turkish assessment form with four criteria, optional skill ratings and written observations](evaluation.png)
+
+### Read the scores
+
+- **Technical score** is the mean of knowledge, problem solving and practical work across evaluated rounds for that application. For example, a round with 5, 4 and 4 gives **4.33 / 5**. Calculations use the original scores, rounded only for the final result.
+- **Communication and individual skills** have their own averages. Each skill includes only rounds where it was rated. A dash or **Puan yok** means the rating is missing. The comparison includes the number of assessed rounds and the most recently saved notes.
+- **Scope** stays within one job. Separate applications by the same person have independent scores. Interviewers can read their own evaluations only. The comparison preserves selection order. Saving a score never changes a hiring stage or issues a hiring decision.
+
 ## Design decisions
 
 - **Candidate and application have different lifetimes.** A normalized email identifies a profile. A unique database index allows one application per candidate and posting. Notes, stage changes and interview events belong to the application.
@@ -89,6 +109,8 @@ Use **CV yükle** to attach one unencrypted PDF up to 5 MiB and 10 pages. Choose
 | [Program.cs](Program.cs) | HTTP pipeline, transactions and database startup |
 | [HireDb.cs](HireDb.cs) | EF Core entities, relationships and constraints |
 | [Hiring.cs](Hiring.cs) | Posting, application and interview commands |
+| [InterviewEvaluation.cs](InterviewEvaluation.cs) | Assessment, skill ratings and database constraints |
+| [Evaluations.cs](Evaluations.cs) | Author checks, revision conflicts and comparison averages |
 | [CandidateProfiles.cs](CandidateProfiles.cs) | Skill normalization, upload validation and authenticated file access |
 | [PdfPreview.cs](PdfPreview.cs) | PDF inspection and page rendering |
 | [WorkspaceAccess.cs](WorkspaceAccess.cs) | JWT validation, refresh rotation and logout |
@@ -122,7 +144,31 @@ Include `X-HireTrack: 1` on every write, including login. Use JSON for request b
 | PUT | `/api/interviews/{id}/assignment` | Assign an active interviewerId |
 | POST | `/api/interviews/{id}/feedback` | Submit feedback text as the assigned Interviewer |
 | PUT | `/api/interviews/{id}/status` | Complete or cancel an interview |
+| PUT | `/api/interviews/{id}/evaluation` | Create or revise an assessment for a completed interview |
+| GET | `/api/comparisons?ids=30,33,37` | Compare 2–4 distinct application IDs for one job as Admin or HR. Use IDs from your workspace |
 | GET | `/health` | Check PostgreSQL connectivity |
+
+### Evaluation request
+
+Use `revision: 0` for the first submission. On edits send the current revision from `workspace.evaluations` and the complete list of ratings to retain. Each success returns the saved evaluation and its incremented revision. A stale edit returns HTTP 409. Refresh and review the latest version before submitting again.
+
+```json
+{
+  "revision": 0,
+  "knowledge": 5,
+  "problemSolving": 4,
+  "practical": 4,
+  "communication": 5,
+  "skillScores": [
+    { "skill": "React", "score": 5 },
+    { "skill": "TypeScript", "score": 4 }
+  ],
+  "strengths": "Identified unnecessary renders using the React profiler.",
+  "improvements": "Add component tests for failure cases."
+}
+```
+
+New skill ratings must match a profile tag. Earlier ratings survive profile tag changes. Each assessment accepts up to 20 distinct skills, plus two required notes of up to 1,000 characters each.
 
 ## Verification and scope
 
@@ -135,7 +181,7 @@ python tests/browser.py
 dotnet run --project tests/Checks.csproj -c Release
 ```
 
-The [C# access checks](tests/AccessChecks.cs) cover refresh rotation, replay, revocation, role restrictions, feedback and private fields. The recruiting suite checks simultaneous stage changes and scheduling conflicts. The [profile checks](tests/ProfileChecks.cs) verify tag limits, PDF validation, download integrity, access restrictions and document replacement. Playwright exercises all three roles, automatic refresh, mobile layouts, drag-and-drop, a generated two-page CV and combined filters.
+The [C# access checks](tests/AccessChecks.cs) cover refresh rotation, replay, revocation, role restrictions, feedback and private fields. The recruiting suite checks simultaneous stage changes and scheduling conflicts. The [profile checks](tests/ProfileChecks.cs) verify tag limits, PDF validation, download integrity, access restrictions and document replacement. The [evaluation checks](tests/EvaluationChecks.cs) test authorship, competing edits, skill changes, multiple rounds, missing ratings and job boundaries. Playwright exercises all three roles, automatic refresh, mobile layouts, drag-and-drop, a generated two-page CV, filters, assessment editing and comparison.
 
 This portfolio demo supports one organization. The snapshot and single write lock suit small datasets. Before using real applicant data, configure end-to-end HTTPS, secure secret management, account recovery, malware scanning and retention policies. PDF validation and page rendering do not constitute a malware scan. Scheduling is internal and sends no external invitations.
 

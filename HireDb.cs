@@ -90,11 +90,13 @@ public sealed class HireDb(DbContextOptions<HireDb> options) : DbContext(options
     public DbSet<ResumePage> ResumePages => Set<ResumePage>();
     public DbSet<Application> Applications => Set<Application>();
     public DbSet<Interview> Interviews => Set<Interview>();
+    public DbSet<InterviewEvaluation> Evaluations => Set<InterviewEvaluation>();
     public DbSet<Activity> Activities => Set<Activity>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
         IdentityModel.Configure(model);
+        InterviewEvaluation.Configure(model);
         model.Entity<Candidate>().HasIndex(c => c.Email).IsUnique();
         model.Entity<Candidate>().Property(c => c.Skills).HasDefaultValueSql("ARRAY[]::text[]");
         model.Entity<Candidate>().ToTable(t => t.HasCheckConstraint("CK_Skills", """ cardinality("Skills") <= 20 """));

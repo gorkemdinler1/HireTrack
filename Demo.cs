@@ -67,6 +67,54 @@ public static class Demo
         for (int i = 0; i < profiles.Length; i++)
             AddHistory(db, profiles[i], applications[i], sessions, i);
         await db.SaveChangesAsync();
+        await SeedEvaluations(db, candidates, applications);
+    }
+
+    private static async Task SeedEvaluations(HireDb db, Candidate[] people, Application[] applications)
+    {
+        var admin = await db.Accounts.OrderBy(a => a.Id).FirstAsync(a => a.Role == Roles.Admin);
+        // External interviews are recorded by the workspace administrator. The
+        // second round illustrates that not every skill is rated at every meeting.
+        void Rate(string name, int round, int knowledge, int problem, int practical, int communication,
+            string strengths, string improvements, params (string Skill, int Score)[] scores)
+        {
+            var candidate = people.Single(c => c.Name == name);
+            var app = applications.Single(a => a.CandidateId == candidate.Id);
+            var meeting = db.Interviews.Local.Where(i => i.ApplicationId == app.Id && i.Status == "completed")
+                .OrderBy(i => i.StartsAt).ElementAt(round);
+            var at = meeting.StartsAt.AddMinutes(meeting.Minutes + 15);
+            db.Evaluations.Add(new InterviewEvaluation
+            {
+                InterviewId = meeting.Id, AuthorId = admin.Id, AuthorName = admin.FullName,
+                Knowledge = knowledge, ProblemSolving = problem, Practical = practical, Communication = communication,
+                Strengths = strengths, Improvements = improvements, UpdatedAt = at, Revision = 1,
+                SkillScores = scores.Select(s => new SkillRating { Skill = s.Skill, Score = s.Score }).ToList()
+            });
+            db.Activities.Add(new Activity
+            {
+                ApplicationId = app.Id, InterviewId = meeting.Id, AuthorId = admin.Id, Kind = "evaluation",
+                Text = $"Mülakat değerlendirmesi eklendi · {admin.FullName}", CreatedAt = at
+            });
+            if (at > app.UpdatedAt) app.UpdatedAt = at;
+        }
+
+        Rate("Ali Erdem", 0, 4, 5, 3, 4,
+            "Yinelenen kuyruk mesajlarını ayırt eden bir çözüm tasarladı.",
+            "Hata senaryolarını entegrasyon testlerine ekleyebilir.",
+            ("C#", 4), ("ASP.NET Core", 3), ("Docker", 4));
+        Rate("Damla Sönel", 0, 5, 4, 5, 4,
+            "Ödeme akışındaki yarış durumunu bir testle gösterip giderdi.",
+            "Dağıtık izleme adımlarını daha açık belgeleyebilir.",
+            ("C#", 5), ("ASP.NET Core", 5), ("PostgreSQL", 3));
+        Rate("Gizem Yavuz", 0, 4, 4, 4, 5,
+            "Servis sınırlarını somut örneklerle anlattı.",
+            "Yük testinde farklı veri boyutlarını deneyebilir.",
+            ("C#", 4), ("ASP.NET Core", 4));
+        Rate("Gizem Yavuz", 1, 5, 5, 4, 5,
+            "Geciken isteklerin kaynağını servis günlüklerinden buldu.",
+            "Yoğun trafikte bağlantı havuzunu ölçümle boyutlandırabilir.",
+            ("C#", 5), ("PostgreSQL", 5));
+        await db.SaveChangesAsync();
     }
 
     private static string[] DemoSkills(int job, int index) => job switch
@@ -149,12 +197,16 @@ public static class Demo
         {
             if (slot == 0)
                 InterviewAt(sessions[slot].AddHours(1), "cancelled", scheduled);
+            if (profile.Name == "Ali Erdem")
+                InterviewAt(created.AddDays(5), "completed", scheduled);
             InterviewAt(sessions[slot], "scheduled", scheduled.AddHours(2));
             return;
         }
 
         var interviewDay = new DateTimeOffset(created.ToOffset(Turkey).Date, Turkey).ToUniversalTime().AddDays(6);
         InterviewAt(interviewDay.AddHours(10 + index % 6), "completed", scheduled);
+        if (profile.Name == "Gizem Yavuz")
+            InterviewAt(interviewDay.AddDays(1).AddHours(13), "completed", interviewDay.AddHours(16));
         if (profile.Stage == "interview") return;
         Log("stage", "Mülakat → Teklif", created.AddDays(8));
         if (profile.Stage == "hired") Log("stage", "Teklif → İşe alındı", created.AddDays(12));

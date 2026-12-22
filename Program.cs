@@ -69,6 +69,7 @@ var commands = api.MapGroup("").AddEndpointFilter(WriteTransaction);
 WorkspaceAccess.MapSessions(app.MapGroup("/api/session").AddEndpointFilter(WriteTransaction));
 Accounts.Map(api, commands);
 Hiring.Map(commands);
+Evaluations.Map(api, commands);
 var uploads = api.MapGroup("/candidates")
     .RequireAuthorization(Roles.Recruiting)
     .AddEndpointFilter(CandidateProfiles.PrepareUpload)

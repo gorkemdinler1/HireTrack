@@ -19,6 +19,7 @@ public static class Workspace
         var jobs = db.Jobs.AsNoTracking();
         var candidates = db.Candidates.AsNoTracking();
         var activities = db.Activities.AsNoTracking();
+        var evaluations = db.Evaluations.AsNoTracking();
         if (restricted)
         {
             // Filter in SQL, before any contact fields or unrelated records are loaded.
@@ -26,6 +27,7 @@ public static class Workspace
             applications = applications.Where(a => interviews.Any(i => i.ApplicationId == a.Id));
             jobs = jobs.Where(j => applications.Any(a => a.JobId == j.Id));
             candidates = candidates.Where(c => applications.Any(a => a.CandidateId == c.Id));
+            evaluations = evaluations.Where(e => e.AuthorId == id && interviews.Any(i => i.Id == e.InterviewId));
             activities = activities.Where(e => e.Kind == "feedback" && e.AuthorId == id &&
                 interviews.Any(i => i.Id == e.InterviewId));
         }
@@ -45,6 +47,7 @@ public static class Workspace
             }).ToListAsync(ct),
             applications = await applications.OrderByDescending(a => a.CreatedAt).ToListAsync(ct),
             interviews = await interviews.OrderBy(i => i.StartsAt).ToListAsync(ct),
+            evaluations = await evaluations.Include(e => e.SkillScores).OrderByDescending(e => e.UpdatedAt).ToListAsync(ct),
             activities = await activities.OrderByDescending(e => e.Id).ToListAsync(ct)
         };
         await tx.CommitAsync(ct);
