@@ -17,7 +17,7 @@ internal static class PdfPreview
     {
         if (pdf.AsSpan().LastIndexOf("%%EOF"u8) < Math.Max(0, pdf.Length - 1024)) throw Invalid();
         if (!await Workers.WaitAsync(TimeSpan.FromSeconds(2), ct))
-            throw new ApiError(503, "Önizleme sırası dolu. Lütfen tekrar deneyin.");
+            throw new UseCaseException(503, "Önizleme sırası dolu. Lütfen tekrar deneyin.");
         try
         {
             var folder = Directory.CreateTempSubdirectory("hiretrack-");
@@ -26,12 +26,12 @@ internal static class PdfPreview
                 await File.WriteAllBytesAsync(Path.Combine(folder.FullName, "cv.pdf"), pdf, ct);
                 var info = await Run(folder.FullName, ct, "/usr/bin/pdfinfo", "cv.pdf");
                 if (Field(info, "Encrypted") != "no")
-                    throw new ApiError(400, "Şifreli PDF kabul edilmiyor.");
+                    throw new UseCaseException(400, "Şifreli PDF kabul edilmiyor.");
                 if (Field(info, "JavaScript") == "yes")
-                    throw new ApiError(400, "Betik içermeyen bir PDF seçin.");
+                    throw new UseCaseException(400, "Betik içermeyen bir PDF seçin.");
                 if (!int.TryParse(Field(info, "Pages"), CultureInfo.InvariantCulture, out var count)
                     || count is < 1 or > MaxPages)
-                    throw new ApiError(400, "PDF 1–10 sayfa olmalı.");
+                    throw new UseCaseException(400, "PDF 1–10 sayfa olmalı.");
 
                 await Run(folder.FullName, ct, "/usr/bin/pdftoppm", "-scale-to", "1600", "-jpeg",
                     "-jpegopt", "quality=88", "-l", MaxPages.ToString(CultureInfo.InvariantCulture), "cv.pdf", "page");
@@ -101,5 +101,5 @@ internal static class PdfPreview
         }
     }
 
-    private static ApiError Invalid() => new(400, "PDF okunamadı. Geçerli, şifresiz bir dosya seçin.");
+    private static UseCaseException Invalid() => new(400, "PDF okunamadı. Geçerli, şifresiz bir dosya seçin.");
 }

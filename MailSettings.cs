@@ -1,4 +1,3 @@
-using System.Net.Mail;
 using MailKit.Security;
 
 namespace HireTrack;
@@ -30,14 +29,9 @@ public sealed class MailSettings
 
         var options = mail.Get<MailSettings>() ?? throw new InvalidOperationException("Missing mail configuration.");
         if (mode != "smtp" || options.Mode != mode || string.IsNullOrWhiteSpace(options.Host) ||
-            options.Port is < 1 or > 65535 || !ValidAddress(options.Sender) ||
+            options.Port is < 1 or > 65535 || !EmailAddress.Valid(options.Sender) ||
             string.IsNullOrWhiteSpace(options.Username) || string.IsNullOrEmpty(options.Password))
             throw new InvalidOperationException("Set Mail__Mode to off, sandbox or smtp. SMTP requires Host, Port, Sender, Username and Password.");
         return options;
     }
-
-    public static bool ValidAddress(string address) =>
-        address.Length <= 254 && MailAddress.TryCreate(address, out var parsed) &&
-        parsed.Address == address && parsed.Host.Contains('.') && !parsed.Host.EndsWith('.') &&
-        !address.Any(c => char.IsWhiteSpace(c) || char.IsControl(c));
 }

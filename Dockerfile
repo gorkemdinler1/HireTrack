@@ -1,6 +1,9 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS build
 WORKDIR /src
 COPY HireTrack.csproj .
+COPY Domain/*.csproj Domain/
+COPY Application/*.csproj Application/
+COPY Infrastructure/*.csproj Infrastructure/
 RUN dotnet restore HireTrack.csproj
 COPY . .
 RUN dotnet publish HireTrack.csproj -c Release --no-restore -o /publish -p:UseAppHost=false

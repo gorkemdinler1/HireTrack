@@ -6,3 +6,14 @@
 !Migrations/*.cs
 !wwwroot/
 !wwwroot/**
+!Domain/
+!Domain/*.csproj
+!Domain/*.cs
+!Application/
+!Application/*.csproj
+!Application/*.cs
+!Infrastructure/
+!Infrastructure/*.csproj
+!Infrastructure/*.cs
+**/bin/
+**/obj/

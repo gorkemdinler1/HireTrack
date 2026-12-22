@@ -12,7 +12,8 @@ public static class MailServices
     {
         var settings = MailSettings.Load(configuration);
         services.AddSingleton(settings);
-        services.AddScoped<MailOutbox>();
+        services.AddScoped(sp => new NotificationOutbox(sp.GetRequiredService<HireDb>(),
+            settings.Mode, sp.GetRequiredService<MailScheduler>().Schedule));
         services.AddSingleton<MailScheduler>();
         if (settings.Mode == "off") return;
 

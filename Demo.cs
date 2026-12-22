@@ -156,20 +156,20 @@ public static class Demo
         }
 
         var created = application.CreatedAt;
-        Hiring.LogStage(db, application, null, "applied", created);
+        RecruitingStore.LogStage(db, application, null, "applied", created);
         if (profile.Stage == "applied") return;
 
-        Hiring.LogStage(db, application, "applied", "screening", created.AddDays(1));
+        RecruitingStore.LogStage(db, application, "applied", "screening", created.AddDays(1));
         if (profile.Note.Length > 0)
             Log("note", profile.Note, created.AddDays(1).AddMinutes(45));
         if (profile.Stage == "screening") return;
         if (profile.Stage == "rejected")
         {
-            Hiring.LogStage(db, application, "screening", "rejected", created.AddDays(3));
+            RecruitingStore.LogStage(db, application, "screening", "rejected", created.AddDays(3));
             return;
         }
 
-        Hiring.LogStage(db, application, "screening", "interview", created.AddDays(3));
+        RecruitingStore.LogStage(db, application, "screening", "interview", created.AddDays(3));
         string[] interviewers = ["Seda Tekin", "Alp Uzun", "Nil Özcan", "İdil Koç", "Umut Aksoy", "Canan Eren"];
         var host = interviewers[profile.Job];
         void InterviewAt(DateTimeOffset start, string status, DateTimeOffset booked)
@@ -208,9 +208,9 @@ public static class Demo
         if (profile.Name == "Gizem Yavuz")
             InterviewAt(interviewDay.AddDays(1).AddHours(13), "completed", interviewDay.AddHours(16));
         if (profile.Stage == "interview") return;
-        Hiring.LogStage(db, application, "interview", "offer", created.AddDays(8));
+        RecruitingStore.LogStage(db, application, "interview", "offer", created.AddDays(8));
         if (profile.Stage == "hired")
-            Hiring.LogStage(db, application, "offer", "hired", created.AddDays(profile.HireAfterDays));
+            RecruitingStore.LogStage(db, application, "offer", "hired", created.AddDays(profile.HireAfterDays));
     }
 
     private static Profile[] Profiles() =>

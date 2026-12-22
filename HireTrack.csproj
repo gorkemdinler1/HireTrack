@@ -4,9 +4,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <DefaultItemExcludes>$(DefaultItemExcludes);tests/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests/**;Domain/**;Application/**;Infrastructure/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="HireDb.cs;Identity.cs;InterviewEvaluation.cs;MailNotice.cs;Migrations/**/*.cs" />
+    <ProjectReference Include="Application/HireTrack.Application.csproj" />
+    <ProjectReference Include="Infrastructure/HireTrack.Infrastructure.csproj" />
     <PackageReference Include="Hangfire.AspNetCore" Version="1.8.25" />
     <PackageReference Include="Hangfire.PostgreSql" Version="1.21.1" />
     <PackageReference Include="MailKit" Version="5.2.0" />

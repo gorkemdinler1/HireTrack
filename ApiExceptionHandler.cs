@@ -1,3 +1,4 @@
+using FluentValidation;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -10,7 +11,8 @@ public sealed class ApiExceptionHandler : IExceptionHandler
     {
         var status = error switch
         {
-            ApiError known => known.Status,
+            UseCaseException known => known.Status,
+            ValidationException => 400,
             BadHttpRequestException invalid => invalid.StatusCode,
             DbUpdateConcurrencyException => 409,
             DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } } => 409,
@@ -20,18 +22,22 @@ public sealed class ApiExceptionHandler : IExceptionHandler
         // Never send an exception message from a framework, parser or provider to the client.
         var detail = error switch
         {
-            ApiError known => known.Message,
+            UseCaseException known => known.Message,
             DbUpdateException when status == 409 => "Kayıt zaten mevcut veya başka bir kullanıcı tarafından değiştirildi.",
             _ => null
         };
         http.Features.Set(new FailureKind(error.GetType().Name));
-        await Respond(http, status, detail);
+        var fields = (error as ValidationException)?.Errors
+            .GroupBy(f => f.PropertyName)
+            .ToDictionary(group => group.Key, group => group.Select(f => f.ErrorMessage).Distinct().ToArray());
+        await Respond(http, status, detail ?? fields?.Values.FirstOrDefault()?.FirstOrDefault(), fields);
         return true;
     }
 
     internal sealed record FailureKind(string Name);
 
-    internal static async Task Respond(HttpContext http, int status, string? detail = null)
+    internal static async Task Respond(HttpContext http, int status, string? detail = null,
+        Dictionary<string, string[]>? errors = null)
     {
         await AuditTrail.Failure(http, status);
         var (title, fallback) = status switch
@@ -49,7 +55,9 @@ public sealed class ApiExceptionHandler : IExceptionHandler
             >= 500 => ("Sunucu hatası", "İşlem tamamlanamadı. Sorun devam ederse iz kimliğini yöneticiyle paylaşın."),
             _ => ("İstek tamamlanamadı", "İsteği kontrol edip tekrar deneyin.")
         };
-        await Results.Problem(statusCode: status, title: title, detail: detail ?? fallback,
-            extensions: new Dictionary<string, object?> { ["traceId"] = http.TraceIdentifier }).ExecuteAsync(http);
+        var extensions = new Dictionary<string, object?> { ["traceId"] = http.TraceIdentifier };
+        if (errors != null) extensions["errors"] = errors;
+        await Results.Problem(statusCode: status, title: title, detail: detail ?? fallback, extensions: extensions)
+            .ExecuteAsync(http);
     }
 }

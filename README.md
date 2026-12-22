@@ -2,11 +2,44 @@
 
 [![HireTrack checks](https://github.com/gorkemdinler1/HireTrack/actions/workflows/checks.yml/badge.svg)](https://github.com/gorkemdinler1/HireTrack/actions/workflows/checks.yml)
 
-A Turkish-language applicant tracking system built with **C# · ASP.NET Core 10 · EF Core · PostgreSQL 17**. Personal accounts use JWT authentication, rotating refresh tokens and role-based authorization. Recruiters can shortlist candidates by skill, review PDF résumés, track applications on a Kanban board, schedule interviews, score completed interviews and compare candidates for a job. The analytics dashboard measures stage conversion and time to hire by department or source. Hangfire schedules email invitations and reminders through a PostgreSQL outbox. Administrators can trace actions from the audit history to structured Serilog events in Grafana Loki.
+HireTrack is a Turkish-language applicant tracking system built with **C# and ASP.NET Core 10**. Recruiters can move applications through a Kanban pipeline, review résumés, book interviews and compare feedback. Hiring managers can measure conversion and time to hire by department.
+
+**Clean Architecture · CQRS · MediatR · FluentValidation · EF Core · PostgreSQL 17**
+
+[Architecture](#backend-architecture) · [Run locally](#run-locally) · [Try the workflow](#try-the-workflow) · [API](#api) · [Tests](#verification-and-scope)
 
 ![Dashboard showing applications over time, the interview agenda and open positions](overview.png)
 
 [Audit history](audit.png) · [Analytics](analytics.png) · [Email delivery](notifications.png) · [Comparison](comparison.png) · [Interview evaluation](evaluation.png) · [Mobile preview](mobile.png) · [API and integration checks](tests/Program.cs) · [Browser checks](tests/browser.py)
+
+## Backend architecture
+
+Open [HireTrack.slnx](HireTrack.slnx) to inspect four production projects and the test runner. The arrows show compile-time project references.
+
+```mermaid
+flowchart TD
+    Web["HireTrack · ASP.NET Core"] --> App["HireTrack.Application"]
+    Web --> Infra["HireTrack.Infrastructure"]
+    Infra --> App
+    App --> Domain["HireTrack.Domain"]
+```
+
+| Project | Responsibility | Start reading |
+| --- | --- | --- |
+| [Domain](Domain) | Entities, stage history, scoring and scheduling rules. No external packages. | [Overlapping and adjacent interviews](Domain/RecruitingRules.cs) |
+| [Application](Application) | Typed commands and queries, handlers, validators and interfaces for storage and external services. | [MediatR pipeline](Application/Messaging.cs) and [recruiting commands](Application/RecruitingCommands.cs) |
+| [Infrastructure](Infrastructure) | EF Core stores, read projections, account credentials and the PostgreSQL mail outbox. | [Recruiting store](Infrastructure/RecruitingStore.cs) and [analytics reader](Infrastructure/AnalyticsReader.cs) |
+| [Web host](HireTrack.csproj) | Minimal API routes, JWT and cookies, authorization, transaction scope, file handling, Serilog and Hangfire. | [Composition root](Program.cs) and [transaction behavior](RequestPipeline.cs) |
+
+### Follow one request
+
+1. An HR user moves an application from screening to interview. [The HTTP route](Hiring.cs) combines the route ID and the submitted stages into a `MoveApplicationCommand` and sends it through MediatR.
+2. [FluentValidation](Application/RecruitingValidation.cs) checks both stage names before the database transaction opens. Invalid inputs return HTTP 400 with an `errors` dictionary keyed by field, the existing Turkish `detail` and a trace ID.
+3. The transaction behavior acquires the write lock and rechecks the session. The handler compares the expected stage with the stored stage. A stale move returns HTTP 409.
+4. A successful change commits the stage, timeline, audit record and any mail outbox changes together. Hangfire receives queued IDs after commit. A recovery job picks up work interrupted between commit and scheduling.
+5. The browser requests a fresh workspace. [The query handler](Application/WorkspaceQuery.cs) selects the visibility rules and [the reader](Infrastructure/WorkspaceReader.cs) applies them in SQL. Protected reads that require an audit entry record it after the read transaction and before returning data.
+
+CQRS here separates **20 commands and 8 queries** over one PostgreSQL database. Queries run in read-only, repeatable-read transactions. Both use the same data, so a refresh immediately after a successful change sees the committed result. The health check, bootstrap and background jobs run outside the MediatR pipeline.
 
 ## Run locally
 
@@ -172,30 +205,22 @@ Open **Karşılaştır** as Admin or HR. A fresh demo starts with three .NET app
 
 - **Candidate and application have different lifetimes.** A normalized email identifies a profile. A unique database index allows one application per candidate and posting. Notes, stage changes and interview events belong to the application.
 - **Private documents.** Only Admin and HR may access CV metadata, preview pages and original files. Poppler renders JPEG pages with CPU, memory, output and time limits before the write lock is taken. Each successful upload atomically replaces the previous document and its previews in PostgreSQL. The workspace response contains only metadata. Each download or preview checks authorization and both candidate and document IDs, so old links expire on replacement.
-- **Concurrent writes.** An endpoint filter opens a PostgreSQL transaction and acquires a transaction-scoped advisory lock before modifying records. The transaction commits before returning success. Competing stage changes carry the stage last seen by the client. A stale move returns HTTP 409.
+- **Concurrent writes.** A MediatR behavior opens a PostgreSQL transaction and acquires a transaction-scoped advisory lock before modifying records. The transaction commits before returning success. Competing stage changes carry the stage last seen by the client. A stale move returns HTTP 409.
 - **Booking rules.** Times arrive with an explicit UTC offset, are stored in UTC and displayed in Türkiye time. Overlap checks use half-open intervals for both the candidate and the interviewer account ID. External names use normalized name matching for conflicts. A booking lasts 15–180 minutes.
 - **Read consistency.** The UI loads one repeatable-read snapshot after login and each write. Use refresh to see other sessions' changes. The dashboard and filters run locally without a charting service.
 
-| File | Responsibility |
+### Code guide
+
+| Feature | Implementation |
 | --- | --- |
-| [Program.cs](Program.cs) | HTTP pipeline, transactions and database startup |
-| [AuditTrail.cs](AuditTrail.cs) and [AuditHistory.cs](AuditHistory.cs) | Operation metadata, transaction-aware event recording and filtered admin queries |
-| [OperationalLogs.cs](OperationalLogs.cs) | Server trace IDs, structured HTTP events and field selection for both Serilog destinations |
-| [ApiExceptionHandler.cs](ApiExceptionHandler.cs) | Central exception mapping and safe Problem Details |
-| [HireDb.cs](HireDb.cs) | EF Core entities, relationships and constraints |
-| [MailOutbox.cs](MailOutbox.cs) | Recipient selection, scheduling rules, history and manual retry |
-| [MailJobs.cs](MailJobs.cs) | Hangfire workers, recovery and MailKit SMTP delivery |
-| [MessageComposer.cs](MessageComposer.cs) | Plain text, HTML and iCalendar message generation |
-| [RecruitingAnalytics.cs](RecruitingAnalytics.cs) | Cohort filters, stage history, elapsed time and group metrics |
-| [Hiring.cs](Hiring.cs) | Posting, application and interview commands |
-| [InterviewEvaluation.cs](InterviewEvaluation.cs) | Assessment, skill ratings and database constraints |
-| [Evaluations.cs](Evaluations.cs) | Author checks, revision conflicts and comparison averages |
-| [CandidateProfiles.cs](CandidateProfiles.cs) | Skill normalization, upload validation and authenticated file access |
-| [PdfPreview.cs](PdfPreview.cs) | PDF inspection and page rendering |
-| [WorkspaceAccess.cs](WorkspaceAccess.cs) | JWT validation, refresh rotation and logout |
-| [Accounts.cs](Accounts.cs) | Account provisioning, password changes and revocation |
-| [Workspace.cs](Workspace.cs) | Role-scoped queries and contact redaction |
-| [wwwroot](wwwroot) | Responsive HTML, CSS, JavaScript and SVG |
+| Account provisioning, password changes and session revocation | [Account handlers](Application/AccountManagement.cs), [session handlers](Application/SessionManagement.cs) and [JWT cookies](WorkspaceAccess.cs) |
+| Résumés and skills | [HTTP upload limits](CandidateProfiles.cs), [PDF preview](PdfPreview.cs) and [document handlers](Application/CandidateDocuments.cs) |
+| Evaluation and comparison | [Assessment commands](Application/EvaluationCommands.cs) and [comparison queries](Application/EvaluationQueries.cs) |
+| Reporting | [Analytics](Application/AnalyticsQuery.cs) and [audit history](Application/AuditQuery.cs) |
+| Email | [PostgreSQL outbox](Infrastructure/NotificationOutbox.cs), [Hangfire workers](MailJobs.cs) and [iCalendar messages](MessageComposer.cs) |
+| Diagnostics | [Audit events](AuditTrail.cs), [Serilog sinks](OperationalLogs.cs) and [exception handling](ApiExceptionHandler.cs) |
+| Persistence | [EF context](HireDb.cs) and [existing migrations](Migrations) are linked into the [Infrastructure project](Infrastructure/HireTrack.Infrastructure.csproj) |
+| Browser | [HTML, CSS, JavaScript and SVG](wwwroot) |
 
 ## API
 
@@ -254,6 +279,13 @@ Use `revision: 0` for the first submission. On edits send the current revision f
 New skill ratings must match a profile tag. Earlier ratings survive profile tag changes. Each assessment accepts up to 20 distinct skills, plus two required notes of up to 1,000 characters each.
 
 ## Verification and scope
+
+With the .NET 10 SDK, run [architecture checks](tests/ArchitectureChecks.cs) without starting any services. They verify dependency boundaries, handler registrations, interview overlap rules and MediatR dispatch with a test store. The full suite also checks correlated validation errors over HTTP.
+
+```bash
+dotnet build HireTrack.slnx -c Release
+dotnet run --project tests/Checks.csproj -c Release --no-build -- --architecture
+```
 
 GitHub Actions builds the Docker image and starts disposable PostgreSQL, Mailpit and Loki services for every run. To reproduce the checks locally, use a **fresh demo database and empty Mailpit inbox** in sandbox mode with the credentials exported above, .NET 10 SDK and Python 3.12. Both suites create records and require sandbox mode.
 
