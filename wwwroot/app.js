@@ -31,6 +31,7 @@ const pages = {
   people: ["Adaylar", "users"],
   calendar: ["Mülakatlar", "calendar-days"],
   compare: ["Karşılaştır", "columns-2"],
+  analytics: ["Analitik", "chart-no-axes-combined"],
   users: ["Kullanıcılar", "shield-check"],
 };
 const roles = {
@@ -103,6 +104,7 @@ function lock() {
   sessionVersion++;
   candidateFilters.reset();
   candidateComparison.reset();
+  hiringAnalytics.reset();
   $("modal").close();
   $("modal").replaceChildren();
   $("login").hidden = false;
@@ -211,6 +213,7 @@ function go(page, job = "", filter = "") {
   view = page;
   candidateFilters.reset();
   candidateComparison.reset();
+  hiringAnalytics.reset();
   jobFilter = String(job);
   stateFilter = filter;
   search = "";
@@ -238,13 +241,16 @@ function render() {
   $("title").textContent =
     view === "home"
       ? "İşe alım özeti"
-      : view === "compare"
-        ? "Aday karşılaştırma"
-        : title;
+      : view === "analytics"
+        ? "İşe alım analitiği"
+        : view === "compare"
+          ? "Aday karşılaştırma"
+          : title;
   $("sub").innerHTML =
     view === "home"
       ? icon("calendar-days", 15) + date(Date.now(), { dateStyle: "full" })
       : {
+          analytics: "",
           jobs: "Pozisyonları ve başvuru dağılımlarını inceleyin.",
           people: "Her başvurunun aşamasını ve notlarını takip edin.",
           compare:
@@ -270,6 +276,7 @@ function render() {
     jobs: newJob,
     people: plan + newApp,
     compare: "",
+    analytics: "",
     calendar: isInterviewer()
       ? ""
       : button("notifications", icon("mail") + "E-postalar") + plan,
@@ -283,6 +290,7 @@ function render() {
     dashboard();
     return;
   }
+  if (view === "analytics") return hiringAnalytics.render();
   if (view === "compare") return candidateComparison.render();
   const filters = {
     jobs: { open: "Açık", closed: "Kapalı" },

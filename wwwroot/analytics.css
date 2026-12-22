@@ -1,0 +1,709 @@
+/* Keep the primary navigation usable with the additional reporting view. */
+@media (min-width: 961px) {
+  header nav button {
+    padding-inline: clamp(5px, calc(4vw - 42px), 16px);
+  }
+}
+@media (min-width: 961px) and (max-width: 1120px) {
+  header nav button {
+    font-size: 12px;
+    gap: 4px;
+    padding-inline: 5px;
+  }
+  header .tools {
+    gap: 3px;
+  }
+}
+@media (min-width: 961px) and (max-width: 1030px) {
+  header nav svg {
+    display: none;
+  }
+}
+@media (max-width: 840px) {
+  header nav button {
+    flex-direction: column;
+    padding: 7px 3px;
+    gap: 5px;
+    flex: 1 1 0;
+  }
+}
+@media (max-width: 535px) {
+  header nav {
+    flex-wrap: wrap;
+  }
+  header nav button {
+    font-size: 11px;
+    flex: 1 1 22%;
+    padding: 6px 2px;
+    min-height: 39px;
+    gap: 4px;
+  }
+  header nav:has(> :nth-child(6):last-child) button {
+    flex-basis: 30%;
+  }
+}
+@media (min-width: 390px) and (max-width: 535px) {
+  header nav button {
+    flex-direction: row;
+  }
+  header nav button svg {
+    width: 15px;
+    height: 15px;
+  }
+}
+.reportSort {
+  display: none;
+}
+#metricHelp {
+  background: transparent;
+  border: none;
+  color: var(--soft);
+  min-height: 24px;
+  padding: 2px 4px;
+}
+#metricHelp:hover {
+  color: var(--purple);
+}
+.reportTools,
+.reportTitle,
+.trendKeys,
+.trendKeys span,
+.presetDays,
+#reportGroup,
+.rateMeter,
+#reportTable th div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.reportTools select {
+  max-width: 215px;
+}
+.reportTools select,
+.reportTools button {
+  font-size: 13px;
+}
+#reportCsv:disabled {
+  cursor: default;
+}
+#reportPeriod input {
+  width: 100%;
+}
+.presetDays {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.presetDays button {
+  font-size: 12px;
+  padding: 8px 10px;
+  min-height: 36px;
+  flex: auto;
+}
+.presetDays [aria-pressed="true"] {
+  color: #563bc8;
+  background: #f1edff;
+  border-color: #d4ccfb;
+}
+.analyticsHelp {
+  display: grid;
+  gap: 8px;
+}
+.analyticsHelp p + h3 {
+  margin-top: 8px;
+}
+.reportEmpty {
+  display: grid;
+  justify-items: center;
+  padding: 28px;
+  gap: 16px;
+}
+.reportEmpty .empty {
+  padding: 12px;
+}
+#analytics,
+.reportStats,
+.reportCharts {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+#analytics {
+  font-variant-numeric: tabular-nums;
+  grid-template-columns: minmax(0, 1fr);
+}
+.reportStats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.metric {
+  position: relative;
+  padding: 20px 22px;
+}
+.metric .tile {
+  position: absolute;
+  right: 19px;
+  top: 18px;
+  width: 39px;
+  height: 39px;
+  border-radius: 12px;
+}
+.metric h3 {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: #535e79;
+  max-width: calc(100% - 40px);
+}
+.metric b {
+  display: block;
+  font-size: 32px;
+  letter-spacing: -1.2px;
+  line-height: 1.26;
+  margin: 6px 0;
+  font-weight: 800;
+}
+.metric b small {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.5px;
+}
+.metric > small {
+  font-weight: 550;
+}
+.reportCharts {
+  grid-template-columns: minmax(0, 1.46fr) minmax(412px, 1fr);
+}
+.reportCharts .card {
+  padding: 20px 23px 23px;
+  min-width: 0;
+}
+.reportTitle {
+  justify-content: space-between;
+}
+.reportTitle select {
+  font-size: 12px;
+  font-weight: 600;
+  min-height: 34px;
+  padding: 6px 9px;
+  color: #46516d;
+}
+.trendKeys {
+  gap: 19px;
+  margin: 10px 0 0;
+}
+.trendKeys span {
+  font-size: 12px;
+  font-weight: 600;
+  gap: 7px;
+  color: #59647a;
+}
+.trendKeys span::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #694ee7;
+}
+.trendKeys span + span::before {
+  background: #10a888;
+}
+#trendPlot {
+  position: relative;
+  height: 183px;
+  margin: 27px 9px 26px 30px;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+#trendPlot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+#trendPlot > * {
+  pointer-events: none;
+}
+.trendGrid,
+.trendDate,
+.trendGrid small,
+.trendDot,
+#trendTooltip,
+#trendCursor {
+  position: absolute;
+}
+.trendGrid {
+  left: 0;
+  right: 0;
+  border-top: 1px dashed #e0e5f1;
+}
+.trendGrid small {
+  right: calc(100% + 11px);
+  transform: translateY(-55%);
+}
+.trendGrid small,
+.trendDate {
+  font-size: 11px;
+  font-weight: 600;
+  color: #737e96;
+}
+.trendDate {
+  top: calc(100% + 11px);
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.trendDate.start {
+  transform: none;
+}
+.trendDate.end {
+  transform: translateX(-100%);
+}
+.trendDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid white;
+  background: currentColor;
+  transform: translate(-50%, -50%);
+}
+#trendCursor {
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed #737e96;
+  color: #694ee7;
+}
+#trendCursor span:last-child {
+  color: #10a888;
+}
+#trendTooltip {
+  top: 4px;
+  background: #21223b;
+  color: white;
+  box-shadow: 0 4px 14px #12143222;
+  border-radius: 10px;
+  font-size: 12px;
+  min-width: 126px;
+  padding: 12px 14px;
+  transform: translateX(11px);
+  z-index: 1;
+}
+#trendTooltip.flip {
+  transform: translateX(calc(-100% - 11px));
+}
+#trendTooltip span {
+  display: flex;
+  justify-content: space-between;
+  gap: 9px;
+  margin-top: 4px;
+  color: #e2e1f8;
+}
+#reportStages {
+  display: grid;
+  gap: 17px;
+  margin-top: 21px;
+}
+.conversion {
+  display: grid;
+  grid-template-columns: 1fr auto 62px;
+  gap: 8px 6px;
+  font-size: 13px;
+  color: #454f6a;
+  font-weight: 600;
+}
+.conversion b,
+.conversion strong {
+  text-align: right;
+  font-weight: 750;
+  color: var(--ink);
+}
+.conversion strong {
+  font-size: 12px;
+  color: #57607b;
+}
+.conversion div,
+.rateMeter > span {
+  background: #eef0f7;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.conversion div {
+  grid-column: 1/-1;
+  height: 9px;
+}
+.conversion i,
+.rateMeter i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #6750e2;
+}
+.conversion:nth-child(2) i {
+  background: #7963ed;
+}
+.conversion:nth-child(3) i {
+  background: #8473f1;
+}
+.conversion:nth-child(4) i {
+  background: #9c8af6;
+}
+.conversion:last-child i,
+.rateMeter i {
+  background: #12a888;
+}
+.reportDetails {
+  overflow: hidden;
+}
+.reportDetails .reportTitle {
+  padding: 17px 22px;
+}
+#reportGroup {
+  background: #f1f2f9;
+  border-radius: 10px;
+  padding: 4px;
+  gap: 4px;
+}
+#reportGroup button {
+  background: none;
+  border: none;
+  color: #5b6580;
+  font-size: 12px;
+  padding: 7px 12px;
+  min-height: 32px;
+  border-radius: 7px;
+}
+#reportGroup button[aria-pressed="true"] {
+  background: white;
+  color: #5b43d9;
+  box-shadow: 0 1px 4px #2425471a;
+}
+#reportTable table {
+  width: 100%;
+  border-spacing: 0;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 600;
+}
+#reportTable th,
+#reportTable td {
+  padding: 12px 17px;
+  border-top: 1px solid #edeff5;
+}
+#reportTable th {
+  font-weight: 700;
+}
+#reportTable thead {
+  background: #f8f9fc;
+}
+#reportTable thead th {
+  padding-block: 3px;
+}
+#reportTable thead th:first-child {
+  text-align: left;
+  padding-left: 23px;
+}
+#reportTable tr > *:last-child {
+  padding-right: 23px;
+}
+#reportTable button {
+  display: inline-flex;
+  min-height: 34px;
+  gap: 5px;
+  font-weight: inherit;
+  border: none;
+  background: none;
+  padding: 0;
+}
+#reportTable button:hover {
+  color: var(--purple);
+}
+#reportTable thead button {
+  font-size: 12px;
+  color: #606b82;
+}
+#reportTable [aria-sort="none"] span,
+#reportTable tbody svg {
+  color: #929bb0;
+}
+#reportTable thead span {
+  display: flex;
+}
+#reportTable thead [aria-sort="descending"] button,
+#reportTable thead [aria-sort="ascending"] button {
+  color: #5b43d9;
+}
+#reportTable tbody tr:hover {
+  background: #fbfaff;
+}
+#reportTable tbody th {
+  max-width: 260px;
+  overflow-wrap: anywhere;
+}
+#reportTable tbody th button {
+  white-space: normal;
+  justify-content: start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.reportBadge {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.rateMeter {
+  justify-content: space-between;
+  max-width: 130px;
+  margin-left: auto;
+  gap: 8px;
+}
+.rateMeter > span {
+  width: 68px;
+  height: 6px;
+}
+#reportTable td[data-field="hires"] {
+  color: #08765f;
+  font-weight: 800;
+}
+@media (max-width: 1110px) {
+  #reportTable th,
+  #reportTable td {
+    padding-inline: 9px;
+  }
+  .rateMeter > span {
+    width: 40px;
+  }
+  .metric {
+    padding: 16px 14px;
+  }
+  .metric .tile {
+    top: 14px;
+    right: 12px;
+    width: 33px;
+    height: 33px;
+  }
+  .metric h3 {
+    font-size: 13px;
+  }
+  .reportCharts .card {
+    padding-inline: 18px;
+  }
+  .reportCharts {
+    grid-template-columns: minmax(0, 1.25fr) minmax(360px, 1fr);
+  }
+}
+@media (max-width: 960px) {
+  .reportStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .reportTools {
+    gap: 6px;
+  }
+  .reportTools select {
+    max-width: 158px;
+  }
+  .reportTools select,
+  .reportTools button {
+    font-size: 12px;
+    padding: 8px;
+  }
+  #analytics,
+  .reportStats,
+  .reportCharts {
+    gap: 12px;
+  }
+  .trendDate.minor {
+    display: none;
+  }
+  .reportTitle h2 {
+    font-size: 16px;
+  }
+  #reportTable thead button {
+    font-size: 11px;
+    gap: 2px;
+  }
+  #reportTable th,
+  #reportTable td {
+    padding-inline: 5px;
+  }
+  .rateMeter > span {
+    display: none;
+  }
+  .rateMeter {
+    justify-content: end;
+  }
+  #reportTable thead th:first-child {
+    padding-left: 14px;
+  }
+  #reportTable tr > *:last-child {
+    padding-right: 14px;
+  }
+  .reportBadge {
+    display: none;
+  }
+}
+@media (max-width: 860px) {
+  .heading:has(.reportTools) {
+    flex-direction: column;
+    align-items: start;
+    gap: 14px;
+  }
+  .heading:has(.reportTools) #actions,
+  .reportTools {
+    width: 100%;
+  }
+  .reportTools select {
+    max-width: none;
+    flex: 1;
+  }
+  .reportCharts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .reportTitle {
+    flex-wrap: wrap;
+  }
+  #reportStages {
+    gap: 15px;
+  }
+  #reportTable table,
+  #reportTable tbody {
+    display: block;
+  }
+  #reportTable thead {
+    display: none;
+  }
+  .reportSort {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 0 16px 12px;
+    color: var(--soft);
+    font-size: 12px;
+  }
+  .reportSort select {
+    flex: 1;
+    min-height: 34px;
+    padding: 6px 10px;
+    color: var(--ink);
+    font-weight: 600;
+  }
+  #reportTable tbody tr {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 14px 18px;
+    gap: 12px;
+    border-top: 1px solid var(--line);
+    text-align: left;
+  }
+  #reportTable tbody th {
+    grid-column: 1/-1;
+    max-width: 100%;
+    padding: 0;
+    border: none;
+  }
+  .reportBadge {
+    display: grid;
+  }
+  #reportTable tbody td {
+    padding: 0;
+    border: 0;
+  }
+  #reportTable tbody td::before {
+    display: block;
+    content: attr(data-label);
+    color: var(--soft);
+    font-size: 11px;
+    margin-bottom: 3px;
+  }
+  .rateMeter {
+    justify-content: start;
+    margin: 0;
+  }
+}
+@media (max-width: 590px) {
+  .reportTools {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .reportTools select {
+    grid-column: 1/-1;
+    padding: 10px;
+  }
+  .metric h3 {
+    max-width: none;
+    font-size: 12px;
+  }
+  .metric .tile {
+    display: none;
+  }
+  .metric b {
+    font-size: 26px;
+  }
+  .metric b small {
+    font-size: 14px;
+  }
+  .metric > small {
+    font-size: 11px;
+  }
+  .metric {
+    padding: 14px 12px;
+  }
+  .reportCharts .card {
+    padding: 16px;
+  }
+  .reportDetails .reportTitle {
+    padding: 16px;
+  }
+  #reportGroup {
+    width: 100%;
+  }
+  #reportGroup button {
+    flex: 1;
+    padding-inline: 6px;
+  }
+  #trendPlot {
+    height: 145px;
+    margin-right: 6px;
+    margin-left: 23px;
+  }
+  #reportTable tbody tr {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  #reportTable tbody tr > *:last-child {
+    padding-right: 0;
+  }
+  #reportTable tbody td {
+    font-size: 12px;
+  }
+  .reportTitle h2 {
+    font-size: 15px;
+  }
+  .reportTitle select {
+    padding: 5px;
+    font-size: 11px;
+  }
+  #trendTooltip {
+    font-size: 11px;
+    min-width: 103px;
+    padding: 8px;
+  }
+}
+@media (max-width: 374px) {
+  #reportTable tbody tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #reportGroup button {
+    font-size: 11px;
+  }
+  #reportPeriod .pair {
+    grid-template-columns: 1fr;
+  }
+  .metric {
+    padding: 12px 10px;
+  }
+  .reportTools button {
+    gap: 4px;
+  }
+}
