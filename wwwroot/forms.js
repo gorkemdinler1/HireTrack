@@ -139,6 +139,7 @@ function profileView(id) {
       "Mülakat detayı",
       `
       <div class="identity flex">${avatar(c)}${info(c.name, c.currentRole)}</div>
+      ${candidateSkills(c, true)}
       <h3 class="section">${esc(a.job.title)}</h3><p class="copy">${esc(a.job.description)}</p>
       ${assigned.map((i) => `<div class="compact"><div class="flex">${icon("calendar-clock")}${info(date(i.startsAt) + " · " + time(i.startsAt) + " · " + i.minutes + " dk", i.location)}</div>${tag(i.status)}${meetingActions(i)}</div>`).join("")}
       <h3 class="section">Geri bildirimlerim</h3>
@@ -154,6 +155,8 @@ function profileView(id) {
     "Başvuru detayı",
     `<div class="identity flex">${avatar(c)}${info(c.name, c.currentRole)}${tag(a.stage)}</div>
   <p class="contact">${esc([c.email, c.phone, c.source].filter(Boolean).join(" · "))}</p>
+  ${candidateSkills(c)}
+  ${resumeCard(c.resume)}
   ${button("posting:" + a.jobId, icon("briefcase-business") + esc(a.job.title) + icon("arrow-up-right", 16), "link")}
   ${active(a) ? `<div class="steps"><select id="stage" aria-label="Aşama">${options(Object.entries(stages), a.stage)}</select>${button("move:" + a.id, "Güncelle", "primary")}${button("plan:" + a.id, icon("calendar-plus", 16) + "Mülakat planla")}</div>` : ""}
   ${sessions.map((i) => `<div class="flex compact">${icon("calendar-clock", 22)}${info(date(i.startsAt) + " · " + time(i.startsAt) + " · " + i.minutes + " dk", i.interviewer + " · " + i.location)}${meetingActions(i)}</div>`).join("")}
@@ -162,6 +165,7 @@ function profileView(id) {
   ${timeline(events)}`,
     true,
   );
+  bindCandidateProfile(a);
   $("note").onsubmit = async (e) => {
     e.preventDefault();
     const b = e.submitter;

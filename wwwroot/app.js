@@ -98,6 +98,7 @@ function toast(text) {
 let sessionVersion = 0;
 function lock() {
   sessionVersion++;
+  candidateFilters.reset();
   $("modal").close();
   $("modal").replaceChildren();
   $("login").hidden = false;
@@ -122,8 +123,12 @@ if (sessionEvents) sessionEvents.onmessage = () => lock();
 function request(path, body, method) {
   return fetch("/api/" + path, {
     method,
-    body: body ? JSON.stringify(body) : undefined,
-    headers: { "X-HireTrack": "1", "Content-Type": "application/json" },
+    body:
+      body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
+    headers:
+      body instanceof FormData
+        ? { "X-HireTrack": "1" }
+        : { "X-HireTrack": "1", "Content-Type": "application/json" },
   });
 }
 let renewal;
@@ -148,7 +153,8 @@ async function renewSession() {
   }
   return renewal;
 }
-async function api(path, body, method = body ? "POST" : "GET") {
+const apiBlob = (path) => api(path, null, "GET", true);
+async function api(path, body, method = body ? "POST" : "GET", binary = false) {
   // Ignore late responses and never replay a write after a sign-out in another tab.
   const version = sessionVersion;
   const ensureSameSession = () => {
@@ -161,7 +167,8 @@ async function api(path, body, method = body ? "POST" : "GET") {
     ensureSameSession();
     if (renewed) res = await request(path, body, method);
   }
-  const result = await res.json().catch(() => null);
+  const result =
+    binary && res.ok ? await res.blob() : await res.json().catch(() => null);
   ensureSameSession();
   if (res.status === 401 && path !== "session") lock();
   if (!res.ok)
@@ -198,6 +205,7 @@ async function reload() {
 function go(page, job = "", filter = "") {
   $("modal").close();
   view = page;
+  candidateFilters.reset();
   jobFilter = String(job);
   stateFilter = filter;
   search = "";
@@ -269,14 +277,16 @@ function render() {
     users: { active: "Aktif", inactive: "Pasif" },
   };
   const userPage = view === "users";
+  const peoplePage = view === "people";
   const groups = userPage
     ? [["", "Tüm roller"], ...Object.keys(roles).map((r) => [r, r])]
     : [["", "Tüm ilanlar"], ...data.jobs.map((j) => [j.id, j.title])];
   $("content").innerHTML =
-    `<div class="filters"><label class="search">${icon("search")}<input type="search" id="query" placeholder="${userPage ? "Ad veya kullanıcı adı" : view === "jobs" ? "İlan veya departman" : "Aday veya pozisyon"} ara" aria-label="Ara" value="${esc(search)}"></label>
+    `<div class="filters${peoplePage ? " peopleFilters" : ""}"><label class="search">${icon("search")}<input type="search" id="query" placeholder="${userPage ? "Ad veya kullanıcı adı" : view === "jobs" ? "İlan veya departman" : peoplePage ? "Aday, pozisyon veya yetenek" : "Aday veya pozisyon"} ara" aria-label="Ara" value="${esc(search)}"></label>
   ${view === "jobs" ? "" : `<select id="jobFilter" aria-label="${userPage ? "Rol" : "Pozisyon"}">${options(groups, jobFilter)}</select>`}
   <select id="stateFilter" aria-label="Durum">${options([["", view === "people" ? "Tüm aşamalar" : "Tüm durumlar"], ...Object.entries(filters[view])], stateFilter)}</select>
-  ${view === "people" ? `<div class="tabs">${button("layout:board", icon("columns-3"), layout === "board" ? "chosen" : "", "Pano")}${button("layout:list", icon("list"), layout === "list" ? "chosen" : "", "Liste")}</div>` : ""}</div><div id="results"></div>`;
+  ${peoplePage ? `<button type="button" id="advancedToggle" aria-controls="advancedFilters">${icon("sliders-horizontal", 16)}Filtreler<span id="filterBadge" hidden></span></button><div class="tabs">${button("layout:board", icon("columns-3"), layout === "board" ? "chosen" : "", "Pano")}${button("layout:list", icon("list"), layout === "list" ? "chosen" : "", "Liste")}</div>` : ""}</div><div id="results"></div>`;
+  if (peoplePage) candidateFilters.mount();
   $("query").oninput = (e) => {
     search = e.target.value;
     results();
@@ -317,13 +327,13 @@ function results() {
     );
     $("results").innerHTML = jobTable(jobs);
   } else if (view === "people") {
-    const rows = data.applications.filter(
-      (a) =>
-        matches(a, q) && (!f || (f === "active" ? active(a) : a.stage === f)),
-    );
-    $("results").innerHTML =
-      layout === "board" ? board(rows) : peopleList(rows);
-    if (layout === "board") wireDrag();
+    const rows = candidateFilters.apply(data.applications, q, f);
+    $("results").innerHTML = !rows.length
+      ? blank("Eşleşen başvuru yok.")
+      : layout === "board"
+        ? board(rows)
+        : peopleList(rows);
+    if (layout === "board" && rows.length) wireDrag();
   } else {
     const rows = data.interviews.filter(
       (i) =>
@@ -486,7 +496,7 @@ function board(rows) {
   return `<div class="board">${columns
     .map(([stage, title]) => {
       const filtered = rows.filter((a) => a.stage === stage);
-      return `<section data-stage="${stage}" class="lane ${stage}"><h2>${title}<span>${filtered.length}</span></h2>${filtered.map((a) => `<button data-do="profile:${a.id}" class="person card" draggable="${active(a)}"><span class="flex">${avatar(a.person)}${info(a.person.name, a.job.title)}</span><span class="meta"><span>${esc(a.person.source || "Doğrudan")}</span>${date(a.createdAt)}</span></button>`).join("") || '<p class="none">Başvuru yok</p>'}</section>`;
+      return `<section data-stage="${stage}" class="lane ${stage}"><h2>${title}<span>${filtered.length}</span></h2>${filtered.map((a) => `<button data-do="profile:${a.id}" class="person card" draggable="${active(a)}"><span class="flex">${avatar(a.person)}${info(a.person.name, a.job.title)}</span>${candidateFilters.badges(a.person, 2)}<span class="meta"><span>${esc(a.person.source || "Doğrudan")}</span>${date(a.createdAt)}</span></button>`).join("") || '<p class="none">Başvuru yok</p>'}</section>`;
     })
     .join("")}</div>`;
 }
@@ -523,7 +533,7 @@ function wireDrag() {
 }
 function peopleList(rows) {
   return rows.length
-    ? `<div class="card">${rows.map((a) => button("profile:" + a.id, `<span class="flex">${avatar(a.person)}${info(a.person.name, a.job.title)}</span><span class="source">${esc(a.person.source)}</span><small>${date(a.createdAt)}</small>${tag(a.stage)}${icon("chevron-right", 16)}`, "personLine")).join("")}</div>`
+    ? `<div class="card">${rows.map((a) => button("profile:" + a.id, `<span class="flex">${avatar(a.person)}${info(a.person.name, a.job.title)}</span><span class="source">${esc(a.person.source || "Doğrudan")}</span>${candidateFilters.badges(a.person, 3)}<small>${date(a.createdAt)}</small>${tag(a.stage)}${icon("chevron-right", 16)}`, "personLine")).join("")}</div>`
     : blank("Eşleşen başvuru yok.");
 }
 function agenda(label, rows) {

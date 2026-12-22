@@ -1,0 +1,336 @@
+/* Candidate search, tag selector and shared board/list summaries. */
+.peopleFilters {
+  margin-bottom: 0;
+}
+#advancedToggle {
+  font-size: 13px;
+  gap: 7px;
+}
+#advancedToggle[aria-expanded="true"],
+#advancedToggle:has(#filterBadge:not([hidden])) {
+  background: #edeaff;
+  color: #5941da;
+  border-color: #cec6fb;
+}
+#filterBadge {
+  background: var(--purple);
+  color: white;
+  border-radius: 10px;
+  font-size: 11px;
+  min-width: 19px;
+  padding: 2px 5px;
+}
+#advancedFilters {
+  margin-top: 13px;
+  padding: 19px 22px;
+}
+.filterFields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.filterFields label,
+.filterFields select,
+.filterFields input {
+  min-width: 0;
+  width: 100%;
+}
+.filterFields label,
+.skillTools label {
+  color: #535d76;
+  font-size: 12px;
+}
+.filterFields select,
+.filterFields input,
+.skillTools select {
+  color: var(--ink);
+  font-size: 13px;
+  padding: 7px 10px;
+  min-height: 38px;
+}
+.skillTools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin: 18px 0 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.skillTools label,
+.peopleSummary label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.skillTools label:last-child {
+  margin-left: auto;
+}
+.skillTools h3 {
+  font-size: 14px;
+}
+.skillTools .search {
+  border-radius: 9px;
+  padding-inline: 10px;
+  max-width: 225px;
+  min-height: 34px;
+}
+.skillTools .search input {
+  min-height: 32px;
+  padding: 6px 0;
+  font-size: 12px;
+}
+.skillTools select {
+  min-height: 34px;
+  padding-block: 6px;
+  font-size: 12px;
+}
+#skillChoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  max-height: 118px;
+  overflow-y: auto;
+  padding: 4px;
+  margin: -4px;
+}
+#skillChoices button {
+  min-height: 30px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #515c78;
+  gap: 5px;
+  border-radius: 20px;
+  border-color: var(--line);
+}
+#skillChoices button span,
+#chosenFilters span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+#skillChoices button[aria-pressed="false"] svg {
+  display: none;
+}
+#skillChoices button[aria-pressed="true"] {
+  background: var(--purple);
+  color: white;
+  border-color: var(--purple);
+}
+.peopleSummary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  margin-block: 13px;
+  flex-wrap: wrap;
+}
+.peopleSummary label {
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 600;
+  margin-left: auto;
+  gap: 6px;
+}
+#sortPeople {
+  font-size: 12px;
+  font-weight: 700;
+  background: transparent;
+  border: none;
+  color: var(--ink);
+  padding: 4px 0;
+  min-height: 32px;
+}
+#peopleCount {
+  font-weight: 750;
+}
+#chosenFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 62%;
+}
+#chosenFilters:empty {
+  display: none;
+}
+#chosenFilters span,
+.skillPill {
+  color: #5747b2;
+  background: #f0eeff;
+  font-size: 11px;
+  padding: 3px 7px;
+  font-weight: 650;
+  border-radius: 6px;
+}
+#chosenFilters span {
+  background: #e9e6fe;
+  max-width: 100%;
+}
+.skillPill.matching {
+  color: #4e36c3;
+  background: #e6dfff;
+  box-shadow: inset 0 0 0 1px #d1c7fc;
+}
+.skillBadges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11px;
+}
+.skillPill {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.person .skillPill {
+  padding: 3px 6px;
+  font-size: 10.5px;
+}
+.person .skillBadges:not(:has(span)) {
+  display: none;
+}
+.cvBadge {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 750;
+  flex-shrink: 0;
+  gap: 3px;
+  color: #107759;
+  background: #def6ec;
+  padding: 3px 5px;
+  border-radius: 6px;
+}
+.remainingSkills {
+  color: var(--soft);
+  font-weight: 700;
+}
+.person {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.personLine {
+  grid-template-columns:
+    minmax(0, 1.75fr) minmax(0, 0.8fr) minmax(0, 1.8fr)
+    62px 110px 18px;
+}
+.personLine .skillBadges {
+  flex-wrap: wrap;
+}
+.personLine .skillPill {
+  max-width: 100%;
+}
+.personLine .flex {
+  min-width: 0;
+}
+@media (max-width: 960px) {
+  .peopleFilters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  }
+  .peopleFilters .search {
+    grid-column: 1/-1;
+  }
+  .peopleFilters select {
+    max-width: none;
+    width: 100%;
+  }
+  .personLine {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.4fr) 62px 110px 18px;
+  }
+  .personLine .source {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .peopleFilters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .peopleFilters .tabs {
+    justify-self: end;
+  }
+  #advancedFilters {
+    padding: 15px;
+  }
+  .filterFields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 10px;
+  }
+  .filterFields input,
+  .filterFields select {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+  .skillTools {
+    gap: 9px;
+  }
+  .skillTools .search {
+    order: 3;
+    max-width: none;
+    flex-basis: 100%;
+  }
+  .skillTools label:last-child {
+    font-size: 11px;
+  }
+  .skillTools select {
+    padding-inline: 5px;
+  }
+  .peopleSummary {
+    gap: 4px 9px;
+    margin-block: 10px;
+  }
+  .peopleSummary label span {
+    display: none;
+  }
+  .peopleSummary label {
+    gap: 3px;
+  }
+  .peopleSummary .link {
+    font-size: 12px;
+  }
+  #chosenFilters {
+    max-width: 100%;
+    flex-basis: 100%;
+    order: 3;
+  }
+  .personLine {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .personLine .skillBadges {
+    grid-row: 2;
+    grid-column: 1/-1;
+  }
+  .personLine .skillBadges:not(:has(span)) {
+    display: none;
+  }
+}
+@media (max-width: 430px) {
+  #sortPeople {
+    font-size: 11px;
+    max-width: 120px;
+  }
+  .peopleSummary label svg {
+    display: none;
+  }
+  #peopleCount {
+    font-size: 12px;
+  }
+  .personLine > .tag {
+    font-size: 11px;
+  }
+  .personLine .avatar {
+    width: 29px;
+    height: 29px;
+    font-size: 11px;
+  }
+  .personLine .flex {
+    gap: 7px;
+  }
+}
+@media (max-width: 360px) {
+  .filterFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
