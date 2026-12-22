@@ -67,6 +67,7 @@ app.MapGet("/health", async (HireDb db) => await db.Database.CanConnectAsync()
     ? Results.Ok() : Results.StatusCode(503));
 var api = app.MapGroup("/api").RequireAuthorization();
 api.MapGet("/workspace", Workspace.Read);
+api.MapGet("/analytics", RecruitingAnalytics.Read).RequireAuthorization(Roles.Recruiting);
 var commands = api.MapGroup("").AddEndpointFilter(WriteTransaction);
 WorkspaceAccess.MapSessions(app.MapGroup("/api/session").AddEndpointFilter(WriteTransaction));
 Accounts.Map(api, commands);

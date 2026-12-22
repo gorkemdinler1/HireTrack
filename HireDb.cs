@@ -75,6 +75,7 @@ public sealed class Activity
     public int? AuthorId { get; set; }
     public int? InterviewId { get; set; }
     public string Kind { get; set; } = "";
+    public string? ToStage { get; set; }
     public string Text { get; set; } = "";
     public DateTimeOffset CreatedAt { get; set; }
 }
@@ -116,6 +117,7 @@ public sealed class HireDb(DbContextOptions<HireDb> options) : DbContext(options
         applications.HasOne<Job>().WithMany().HasForeignKey(a => a.JobId).OnDelete(DeleteBehavior.Restrict);
         applications.HasOne<Candidate>().WithMany().HasForeignKey(a => a.CandidateId).OnDelete(DeleteBehavior.Restrict);
         applications.HasIndex(a => new { a.JobId, a.CandidateId }).IsUnique();
+        applications.HasIndex(a => a.CreatedAt);
         applications.ToTable(t => t.HasCheckConstraint("CK_Stage",
             """ "Stage" IN ('applied','screening','interview','offer','hired','rejected') """));
 
@@ -129,6 +131,10 @@ public sealed class HireDb(DbContextOptions<HireDb> options) : DbContext(options
         });
         model.Entity<Activity>().HasOne<Application>().WithMany().HasForeignKey(e => e.ApplicationId);
         model.Entity<Activity>().HasIndex(e => new { e.ApplicationId, e.CreatedAt });
+        model.Entity<Activity>().ToTable(t => t.HasCheckConstraint("CK_ActivityStage", """
+            "ToStage" IS NULL OR ("Kind" = 'applied' AND "ToStage" = 'applied') OR
+            ("Kind" = 'stage' AND "ToStage" IN ('applied','screening','interview','offer','hired','rejected'))
+            """));
     }
 }
 

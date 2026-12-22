@@ -113,7 +113,7 @@ public static class Hiring
         db.Applications.Add(application);
         await db.SaveChangesAsync(ct);
         await mail.Received(application.Id, ct);
-        Log(db, application, "applied", "Başvuru oluşturuldu.", now);
+        LogStage(db, application, null, application.Stage, now);
         await db.SaveChangesAsync(ct);
         return Results.Json(new { application.Id, candidateId }, statusCode: 201);
     }
@@ -130,7 +130,7 @@ public static class Hiring
         if (application.Stage == input.Stage) return Results.Ok(new { id });
 
         var now = DateTimeOffset.UtcNow;
-        Log(db, application, "stage", $"{Stages[application.Stage]} → {Stages[input.Stage]}", now);
+        LogStage(db, application, application.Stage, input.Stage, now);
         application.Stage = input.Stage;
         if (IsTerminal(input.Stage))
         {
@@ -284,6 +284,13 @@ public static class Hiring
     {
         if (IsTerminal(application.Stage))
             throw new ApiError(409, "Bu başvurunun işe alım süreci sonuçlandı.");
+    }
+
+    internal static void LogStage(HireDb db, Application application, string? from, string to, DateTimeOffset at)
+    {
+        var kind = from == null ? "applied" : "stage";
+        var text = from == null ? "Başvuru oluşturuldu." : $"{Stages[from]} → {Stages[to]}";
+        Log(db, application, kind, text, at).ToStage = to;
     }
 
     internal static Activity Log(HireDb db, Application application, string kind, string text, DateTimeOffset now)

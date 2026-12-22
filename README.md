@@ -2,11 +2,11 @@
 
 [![HireTrack checks](https://github.com/gorkemdinler1/HireTrack/actions/workflows/checks.yml/badge.svg)](https://github.com/gorkemdinler1/HireTrack/actions/workflows/checks.yml)
 
-A Turkish-language applicant tracking system built with **C# · ASP.NET Core 10 · EF Core · PostgreSQL 17**. Personal accounts use JWT authentication, rotating refresh tokens and role-based authorization. Recruiters can shortlist candidates by skill, review PDF résumés, track applications on a Kanban board, schedule interviews, score completed interviews and compare candidates for a job. Hangfire schedules email invitations and reminders through a PostgreSQL outbox.
+A Turkish-language applicant tracking system built with **C# · ASP.NET Core 10 · EF Core · PostgreSQL 17**. Personal accounts use JWT authentication, rotating refresh tokens and role-based authorization. Recruiters can shortlist candidates by skill, review PDF résumés, track applications on a Kanban board, schedule interviews, score completed interviews and compare candidates for a job. The analytics dashboard measures stage conversion and time to hire by department or source. Hangfire schedules email invitations and reminders through a PostgreSQL outbox.
 
 ![Dashboard showing applications over time, the interview agenda and open positions](overview.png)
 
-[Email delivery](notifications.png) · [Comparison](comparison.png) · [Interview evaluation](evaluation.png) · [Mobile preview](mobile.png) · [API and integration checks](tests/Program.cs) · [Browser checks](tests/browser.py)
+[Analytics](analytics.png) · [Email delivery](notifications.png) · [Comparison](comparison.png) · [Interview evaluation](evaluation.png) · [Mobile preview](mobile.png) · [API and integration checks](tests/Program.cs) · [Browser checks](tests/browser.py)
 
 ## Run locally
 
@@ -58,6 +58,26 @@ All three roles can change their own password. Admins cannot disable or demote t
 ![Candidate board grouped by application stage](pipeline.png)
 
 Use **Ctrl+K** or **⌘K** to find a candidate or job. The dashboard groups new applications by Istanbul calendar day and shows the next four scheduled interviews. The graph covers 7, 14 or 30 days.
+
+## Recruiting analytics
+
+Sign in as Admin or HR and open **Analitik**. Choose a department and a period of up to 366 days. The default covers the last 30 calendar days including today in Istanbul. The chart switches between daily and cumulative totals. Hover, tap or use the arrow keys to inspect a day. The information button beside the dates explains the calculations in Turkish.
+
+![Recruiting analytics for the fictional workspace with a daily trend, stage conversions and department results](analytics.png)
+
+The report groups applications by **when they were submitted** and shows their outcomes as of the latest refresh. A hire decided in March for a February application contributes to the February cohort. Recent cohorts may have many undecided applications. Open and closed listings both count.
+
+| Measure | Calculation |
+| --- | --- |
+| Applications and candidates | Each application belongs to one job. Each person counts once per group, even if they applied twice. Distinct candidate counts across departments can overlap. |
+| Hire rate | Hired applications divided by all applications in the selection, including active and rejected ones. |
+| Stage reach | Percentage of applications that ever reached a particular stage. Entering the interview stage counts independently of the number of interviews booked. A skipped stage contributes nothing. |
+| Previous-stage conversion | Of the applications that reached the preceding stage, how many later reached the target stage? Repeated visits count once. A direct hire still counts as hired but cannot create an offer acceptance. |
+| Time to hire | Elapsed time in 24-hour days from application creation to the first recorded hiring decision. The mean and median use only hires with a known decision time. Later notes have no effect. Missing results are shown as a dash. |
+
+In **Performans raporu**, switch between departments and recruiting sources. Sort by a column, select a department name to filter the dashboard, or download **CSV indir** for the summary and both breakdowns. The UTF-8 CSV uses semicolons and decimal commas. It contains aggregate metrics only.
+
+On a fresh demo, the 30-day report starts with **45 applications**, **3 hires** and a **6.7% hire rate**. Decisions after 9, 12 and 16 days yield a 12.3-day mean and a 12-day median. Existing databases keep their original dates. A one-time migration adds structured stage keys to recognized historical events and leaves free-text notes alone.
 
 ## Interview email and reminders
 
@@ -139,6 +159,7 @@ Open **Karşılaştır** as Admin or HR. A fresh demo starts with three .NET app
 | [MailOutbox.cs](MailOutbox.cs) | Recipient selection, scheduling rules, history and manual retry |
 | [MailJobs.cs](MailJobs.cs) | Hangfire workers, recovery and MailKit SMTP delivery |
 | [MessageComposer.cs](MessageComposer.cs) | Plain text, HTML and iCalendar message generation |
+| [RecruitingAnalytics.cs](RecruitingAnalytics.cs) | Cohort filters, stage history, elapsed time and group metrics |
 | [Hiring.cs](Hiring.cs) | Posting, application and interview commands |
 | [InterviewEvaluation.cs](InterviewEvaluation.cs) | Assessment, skill ratings and database constraints |
 | [Evaluations.cs](Evaluations.cs) | Author checks, revision conflicts and comparison averages |
@@ -176,6 +197,7 @@ Include `X-HireTrack: 1` on every write, including login. Use JSON for request b
 | POST | `/api/interviews/{id}/feedback` | Submit feedback text as the assigned Interviewer |
 | PUT | `/api/interviews/{id}/status` | Complete or cancel an interview |
 | PUT | `/api/interviews/{id}/evaluation` | Create or revise an assessment for a completed interview |
+| GET | `/api/analytics` | Read aggregate results as Admin or HR. Optional inclusive `from` and `to` dates in `YYYY-MM-DD` format and an exact `department` name. Example query `?from=2026-12-01&to=2026-12-22&department=Tasarım` |
 | GET | `/api/notifications` | Read mode and latest 250 entries as Admin or HR. Optionally filter by `?applicationId=30` |
 | POST | `/api/notifications/{id}/retry` | Retry a failed message in the same mode as Admin or HR |
 | GET | `/api/comparisons?ids=30,33,37` | Compare 2–4 distinct application IDs for one job as Admin or HR. Use IDs from your workspace |
@@ -214,7 +236,7 @@ python tests/browser.py
 dotnet run --project tests/Checks.csproj -c Release
 ```
 
-The [C# access checks](tests/AccessChecks.cs) cover refresh rotation, replay, revocation, role restrictions, feedback and private fields. The recruiting suite checks simultaneous stage changes and scheduling conflicts. The [profile checks](tests/ProfileChecks.cs) verify tag limits, PDF validation, download integrity, access restrictions and document replacement. The [evaluation checks](tests/EvaluationChecks.cs) test authorship, competing edits, skill changes, multiple rounds, missing ratings and job boundaries. The [mail checks](tests/MailChecks.cs) exercise scheduled delivery, notification access, reassignment and cancellation. Playwright inspects actual Mailpit messages and matching calendar event IDs. It also exercises all three roles, automatic refresh, mobile layouts, drag-and-drop, a generated two-page CV, filters, assessment editing and comparison.
+The [C# access checks](tests/AccessChecks.cs) cover refresh rotation, replay, revocation, role restrictions, feedback and private fields. The recruiting suite checks simultaneous stage changes and scheduling conflicts. The [profile checks](tests/ProfileChecks.cs) verify tag limits, PDF validation, download integrity, access restrictions and document replacement. The [evaluation checks](tests/EvaluationChecks.cs) test authorship, competing edits, skill changes, multiple rounds, missing ratings and job boundaries. The [mail checks](tests/MailChecks.cs) exercise scheduled delivery, notification access, reassignment and cancellation. The [analytics checks](tests/AnalyticsChecks.cs) cover authorization, date windows, skipped and revisited stages, multiple applications per person and empty cohorts. Playwright verifies dashboard filters, keyboard navigation, sorting and the exported CSV. It inspects actual Mailpit messages and matching calendar event IDs. It also exercises all three roles, automatic refresh, mobile layouts, drag-and-drop, a generated two-page CV, filters, assessment editing and comparison.
 
 This portfolio demo supports one organization. The snapshot and single write lock suit small datasets. Before using real applicant data, configure end-to-end HTTPS, secure secret management, account recovery, malware scanning and retention policies. PDF validation and page rendering do not constitute a malware scan. Email notifications do not track bounces or calendar replies.
 

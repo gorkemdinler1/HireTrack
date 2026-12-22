@@ -6,7 +6,7 @@ namespace HireTrack;
 public static class Demo
 {
     private sealed record Profile(int Job, string Name, string Role, string Source, int DaysAgo,
-        string Stage, string Note = "", int? Slot = null);
+        string Stage, string Note = "", int? Slot = null, int HireAfterDays = 12);
 
     private static readonly TimeSpan Turkey = TimeSpan.FromHours(3);
 
@@ -156,20 +156,20 @@ public static class Demo
         }
 
         var created = application.CreatedAt;
-        Log("applied", "Başvuru oluşturuldu.", created);
+        Hiring.LogStage(db, application, null, "applied", created);
         if (profile.Stage == "applied") return;
 
-        Log("stage", "Başvuru → Ön görüşme", created.AddDays(1));
+        Hiring.LogStage(db, application, "applied", "screening", created.AddDays(1));
         if (profile.Note.Length > 0)
             Log("note", profile.Note, created.AddDays(1).AddMinutes(45));
         if (profile.Stage == "screening") return;
         if (profile.Stage == "rejected")
         {
-            Log("stage", "Ön görüşme → Reddedildi", created.AddDays(3));
+            Hiring.LogStage(db, application, "screening", "rejected", created.AddDays(3));
             return;
         }
 
-        Log("stage", "Ön görüşme → Mülakat", created.AddDays(3));
+        Hiring.LogStage(db, application, "screening", "interview", created.AddDays(3));
         string[] interviewers = ["Seda Tekin", "Alp Uzun", "Nil Özcan", "İdil Koç", "Umut Aksoy", "Canan Eren"];
         var host = interviewers[profile.Job];
         void InterviewAt(DateTimeOffset start, string status, DateTimeOffset booked)
@@ -208,8 +208,9 @@ public static class Demo
         if (profile.Name == "Gizem Yavuz")
             InterviewAt(interviewDay.AddDays(1).AddHours(13), "completed", interviewDay.AddHours(16));
         if (profile.Stage == "interview") return;
-        Log("stage", "Mülakat → Teklif", created.AddDays(8));
-        if (profile.Stage == "hired") Log("stage", "Teklif → İşe alındı", created.AddDays(12));
+        Hiring.LogStage(db, application, "interview", "offer", created.AddDays(8));
+        if (profile.Stage == "hired")
+            Hiring.LogStage(db, application, "offer", "hired", created.AddDays(profile.HireAfterDays));
     }
 
     private static Profile[] Profiles() =>
@@ -254,9 +255,9 @@ public static class Demo
         new(3, "Cansu Aydın", "Müşteri Deneyimi Uzmanı", "Kariyer sitesi", 14, "offer", "Yeni müşteri kurulumlarını uçtan uca yönetmiş."),
         new(4, "Fırat Avcı", "Frontend Geliştirici", "LinkedIn", 15, "offer", "Açık kaynak bileşen geliştirme deneyimi var."),
 
-        new(0, "Gizem Yavuz", ".NET Geliştirici", "Referans", 18, "hired", "Servislerin izlenebilirliği konusunda çalışmış."),
+        new(0, "Gizem Yavuz", ".NET Geliştirici", "Referans", 18, "hired", "Servislerin izlenebilirliği konusunda çalışmış.", HireAfterDays: 9),
         new(2, "Yiğit Koç", "Raporlama Uzmanı", "LinkedIn", 21, "hired", "Pazarlama ve ürün ekiplerine ortak rapor hazırlamış."),
-        new(5, "Beste Aksoy", "Test Mühendisi", "Kariyer sitesi", 26, "hired", "Tarayıcı testlerini CI üzerinde paralel çalıştırmış."),
+        new(5, "Beste Aksoy", "Test Mühendisi", "Kariyer sitesi", 26, "hired", "Tarayıcı testlerini CI üzerinde paralel çalıştırmış.", HireAfterDays: 16),
 
         new(3, "Efe Bal", "Satış Danışmanı", "E-posta", 13, "rejected", "Aday yalnızca uzaktan çalışma seçeneklerini değerlendiriyor."),
         new(0, "Nisan Soylu", "Web Geliştirici", "LinkedIn", 17, "rejected", "Aday arayüz geliştirmeye odaklanmak istediğini iletti."),
