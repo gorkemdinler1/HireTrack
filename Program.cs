@@ -1,4 +1,6 @@
 using HireTrack;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -22,8 +24,15 @@ await using (var scope = app.Services.CreateAsyncScope())
     await tx.CommitAsync();
 }
 
+app.UseRouting();
 app.Use(async (ctx, next) =>
 {
+    // An early 401/403 still leaves a body for Kestrel to drain. Apply the upload
+    // limit before these checks so the next request can reuse the connection.
+    var size = ctx.GetEndpoint()?.Metadata.GetMetadata<IRequestSizeLimitMetadata>();
+    if (size != null && ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+        limit.MaxRequestBodySize = size.MaxRequestBodySize;
+
     ctx.Response.Headers.ContentSecurityPolicy =
         "default-src 'self'; img-src 'self' blob:; object-src 'none'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
     ctx.Response.Headers.XContentTypeOptions = "nosniff";
@@ -49,7 +58,6 @@ app.Use(async (ctx, next) =>
 });
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.UseRouting();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();

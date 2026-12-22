@@ -1,5 +1,4 @@
 using System.Text;
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 
 namespace HireTrack;
@@ -20,7 +19,8 @@ public static class CandidateProfiles
         readers.MapGet(FileRoute + "/pages/{page:int}", Preview);
         editors.MapDelete(FileRoute, Remove);
         editors.MapPut("/candidates/{candidateId:int}/skills", SetSkills);
-        uploads.MapPut("/{candidateId:int}/resume", Store);
+        uploads.MapPut("/{candidateId:int}/resume", Store)
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(RequestLimit));
     }
 
     private static async Task<IResult> SetSkills(int candidateId, TagUpdate input, HireDb db, CancellationToken ct)
@@ -53,8 +53,6 @@ public static class CandidateProfiles
         if (request.ContentLength > RequestLimit) throw TooLarge();
         if (!request.HasFormContentType || request.ContentType?.StartsWith("multipart/form-data",
                 StringComparison.OrdinalIgnoreCase) != true) throw WrongType();
-        var limit = http.Features.Get<IHttpMaxRequestBodySizeFeature>();
-        if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = RequestLimit;
         IFormCollection form;
         try { form = await request.ReadFormAsync(ct); }
         catch (BadHttpRequestException e) when (e.StatusCode == 413) { throw TooLarge(); }
