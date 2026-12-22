@@ -75,6 +75,7 @@ internal static class AccessChecks
         foreach (var field in new[] { "email", "phone", "source" })
             Check(Text(candidate, field) == "", $"Private candidate field visible: {field}");
 
+        await ProfileChecks.Run(hr, interviewer, Id(candidate), colleague);
         await interviewer.Send(Post, $"interviews/{assigned}/feedback", new { text = comment }, Conflict);
         await interviewer.Send(Put, $"interviews/{assigned}/status", new { status = "cancelled" }, Forbidden);
         await hr.Send(Post, $"interviews/{assigned}/feedback", new { text = comment }, Forbidden);
@@ -190,7 +191,7 @@ internal sealed class TestSession : IDisposable
     {
         using var request = new HttpRequestMessage(method, path);
         if (includeHeader) request.Headers.Add("X-HireTrack", "1");
-        if (body != null) request.Content = JsonContent.Create(body);
+        if (body != null) request.Content = body as HttpContent ?? JsonContent.Create(body);
         return await client.SendAsync(request);
     }
 
