@@ -82,6 +82,8 @@ public sealed class Activity
 
 public sealed class HireDb(DbContextOptions<HireDb> options) : DbContext(options)
 {
+    public AuditContext Audit { get; } = new();
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Account> Accounts => Set<Account>();
     public DbSet<LoginSession> Sessions => Set<LoginSession>();
     public DbSet<RefreshGrant> RefreshGrants => Set<RefreshGrant>();
@@ -98,6 +100,7 @@ public sealed class HireDb(DbContextOptions<HireDb> options) : DbContext(options
     protected override void OnModelCreating(ModelBuilder model)
     {
         IdentityModel.Configure(model);
+        AuditEvent.Configure(model);
         InterviewEvaluation.Configure(model);
         MailNotice.Configure(model);
         model.Entity<Candidate>().HasIndex(c => c.Email).IsUnique();

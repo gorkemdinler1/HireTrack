@@ -79,9 +79,9 @@ public static class WorkspaceAccess
 
     public static void MapSessions(RouteGroupBuilder sessions)
     {
-        sessions.MapPost("", SignIn).RequireRateLimiting("login");
-        sessions.MapPost("/refresh", Refresh).RequireRateLimiting("refresh");
-        sessions.MapDelete("", SignOut);
+        sessions.MapPost("", SignIn).Track("session.login").RequireRateLimiting("login");
+        sessions.MapPost("/refresh", Refresh).Track("session.refresh").RequireRateLimiting("refresh");
+        sessions.MapDelete("", SignOut).Track("session.logout");
     }
 
     public static int UserId(this ClaimsPrincipal user) => int.Parse(user.FindFirstValue("sub")!);
@@ -129,6 +129,10 @@ public static class WorkspaceAccess
             // A spent token has reappeared. Commit the family revocation even on 401.
             session.RevokedAt = now;
             await db.SaveChangesAsync(ct);
+            if (account != null) db.Audit.As(account);
+            db.Audit.Target(session.AccountId, grant.ConsumedAt != null
+                ? "Yenileme anahtarı tekrar kullanıldı · Oturum sonlandırıldı"
+                : "Hesap etkin değil · Oturum sonlandırıldı");
             return Reject(ctx);
         }
         grant.ConsumedAt = now;
@@ -150,6 +154,8 @@ public static class WorkspaceAccess
         var refresh = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         db.RefreshGrants.Add(new RefreshGrant { Digest = Digest(refresh), SessionId = session.Id });
         await db.SaveChangesAsync(ct);
+        db.Audit.As(account);
+        db.Audit.Target(account.Id);
         ctx.Response.Cookies.Append(AccessCookie, new JwtSecurityTokenHandler().WriteToken(jwt),
             Cookie(ctx, "/api", expires));
         ctx.Response.Cookies.Append(RefreshCookie, refresh, Cookie(ctx, "/api/session", session.ExpiresAt));
@@ -177,6 +183,23 @@ public static class WorkspaceAccess
 
     private static async Task<IResult> SignOut(HttpContext ctx, HireDb db, CancellationToken ct)
     {
+        if (ctx.User.Identity?.IsAuthenticated == true)
+            db.Audit.Target(ctx.User.UserId());
+        else if (await FindGrant(ctx, db, ct) is { ConsumedAt: null } grant)
+        {
+            // The short-lived JWT may have expired while a valid refresh cookie remains.
+            var now = DateTimeOffset.UtcNow;
+            var actor = await (from session in db.Sessions
+                               join account in db.Accounts on session.AccountId equals account.Id
+                               where session.Id == grant.SessionId && session.ExpiresAt > now
+                                   && session.RevokedAt == null && account.Active
+                               select account).SingleOrDefaultAsync(ct);
+            if (actor != null)
+            {
+                db.Audit.As(actor);
+                db.Audit.Target(actor.Id);
+            }
+        }
         await RevokePresentedSession(ctx, db, ct);
         ClearCookies(ctx);
         return Results.NoContent();

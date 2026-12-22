@@ -2,9 +2,12 @@ using HireTrack;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
+OperationalLogs.Configure(builder);
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
+    context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier);
 builder.Services.AddDbContext<HireDb>(o => o.UseNpgsql(
     builder.Configuration.GetConnectionString("Hire") ??
     throw new InvalidOperationException("Set ConnectionStrings__Hire to the PostgreSQL connection string.")));
@@ -27,6 +30,9 @@ await using (var scope = app.Services.CreateAsyncScope())
 
 app.StartInterviewMail();
 app.UseRouting();
+app.UseMiddleware<RequestLog>();
+app.UseExceptionHandler();
+app.UseStatusCodePages(ctx => ApiExceptionHandler.Respond(ctx.HttpContext, ctx.HttpContext.Response.StatusCode));
 app.Use(async (ctx, next) =>
 {
     // An early 401/403 still leaves a body for Kestrel to drain. Apply the upload
@@ -35,28 +41,13 @@ app.Use(async (ctx, next) =>
     if (size != null && ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
         limit.MaxRequestBodySize = size.MaxRequestBodySize;
 
-    ctx.Response.Headers.ContentSecurityPolicy =
-        "default-src 'self'; img-src 'self' blob:; object-src 'none'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
-    ctx.Response.Headers.XContentTypeOptions = "nosniff";
-    if (ctx.Request.Path.StartsWithSegments("/api"))
-        ctx.Response.Headers.CacheControl = "no-store";
     if (!HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method)
         && ctx.Request.Headers["X-HireTrack"] != "1")
     {
         ctx.Response.StatusCode = 403;
         return;
     }
-    try { await next(); }
-    catch (ApiError error)
-    {
-        ctx.Response.StatusCode = error.Status;
-        await ctx.Response.WriteAsJsonAsync(new { detail = error.Message });
-    }
-    catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-    {
-        ctx.Response.StatusCode = 409;
-        await ctx.Response.WriteAsJsonAsync(new { detail = "Bu kayıt zaten mevcut." });
-    }
+    await next();
 });
 app.UseDefaultFiles();
 app.UseStaticFiles();
@@ -67,7 +58,8 @@ app.MapGet("/health", async (HireDb db) => await db.Database.CanConnectAsync()
     ? Results.Ok() : Results.StatusCode(503));
 var api = app.MapGroup("/api").RequireAuthorization();
 api.MapGet("/workspace", Workspace.Read);
-api.MapGet("/analytics", RecruitingAnalytics.Read).RequireAuthorization(Roles.Recruiting);
+api.MapGet("/analytics", RecruitingAnalytics.Read).Track("report.analytics").RequireAuthorization(Roles.Recruiting);
+api.MapGet("/audit", AuditHistory.Read).Track("audit.list").RequireAuthorization(Roles.Admin);
 var commands = api.MapGroup("").AddEndpointFilter(WriteTransaction);
 WorkspaceAccess.MapSessions(app.MapGroup("/api/session").AddEndpointFilter(WriteTransaction));
 Accounts.Map(api, commands);
@@ -95,7 +87,9 @@ static async ValueTask<object?> WriteTransaction(EndpointFilterInvocationContext
     var response = await next(context);
     var mail = http.RequestServices.GetRequiredService<MailOutbox>();
     await mail.Flush(ct);
+    await AuditTrail.Save(http, db, db.Audit, AuditTrail.Status(response), ct);
     await tx.CommitAsync(ct);
+    db.Audit.Recorded = true;
     mail.Schedule();
     return response;
 }

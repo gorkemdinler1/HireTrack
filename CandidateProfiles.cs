@@ -15,11 +15,11 @@ public static class CandidateProfiles
     {
         var readers = api.MapGroup("").RequireAuthorization(Roles.Recruiting);
         var editors = commands.MapGroup("").RequireAuthorization(Roles.Recruiting);
-        readers.MapGet(FileRoute, Download);
-        readers.MapGet(FileRoute + "/pages/{page:int}", Preview);
-        editors.MapDelete(FileRoute, Remove);
-        editors.MapPut("/candidates/{candidateId:int}/skills", SetSkills);
-        uploads.MapPut("/{candidateId:int}/resume", Store)
+        readers.MapGet(FileRoute, Download).Track("candidate.download");
+        readers.MapGet(FileRoute + "/pages/{page:int}", Preview).Track("candidate.preview");
+        editors.MapDelete(FileRoute, Remove).Track("candidate.remove");
+        editors.MapPut("/candidates/{candidateId:int}/skills", SetSkills).Track("candidate.skills");
+        uploads.MapPut("/{candidateId:int}/resume", Store).Track("candidate.upload")
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(RequestLimit));
     }
 
@@ -38,8 +38,10 @@ public static class CandidateProfiles
             if (keys.Add(tag.Replace('İ', 'I').Replace('ı', 'I'))) tags.Add(tag);
         }
         var person = await db.Candidates.FindAsync([candidateId], ct) ?? throw MissingPerson();
+        var previousCount = person.Skills.Length;
         person.Skills = tags.ToArray();
         await db.SaveChangesAsync(ct);
+        db.Audit.Target(candidateId, $"Yetenek sayısı · {previousCount} → {person.Skills.Length}");
         return Results.Ok(new { person.Skills });
     }
 
@@ -86,11 +88,12 @@ public static class CandidateProfiles
             CandidateId = candidateId, FileName = file.Name, Content = file.Pdf, Size = file.Pdf.Length,
             Pages = file.Images.Length, UploadedAt = DateTimeOffset.UtcNow
         };
-        await db.Resumes.Where(r => r.CandidateId == candidateId).ExecuteDeleteAsync(ct);
+        var replaced = await db.Resumes.Where(r => r.CandidateId == candidateId).ExecuteDeleteAsync(ct);
         db.Resumes.Add(resume);
         db.ResumePages.AddRange(file.Images.Select((image, i) => new ResumePage
             { ResumeId = resume.Id, Number = i + 1, Image = image }));
         await db.SaveChangesAsync(ct);
+        db.Audit.Target(candidateId, replaced > 0 ? "Mevcut CV değiştirildi" : "Yeni CV yüklendi");
         return Results.Ok(new { resume.Id, resume.FileName, resume.Size, resume.Pages, resume.UploadedAt });
     }
 
@@ -98,6 +101,7 @@ public static class CandidateProfiles
     {
         var file = await db.Resumes.Where(r => r.CandidateId == candidateId && r.Id == resumeId)
             .Select(r => new { r.Content, r.FileName }).SingleOrDefaultAsync(ct) ?? throw MissingFile();
+        db.Audit.Target(candidateId);
         return Results.File(file.Content, "application/pdf", file.FileName);
     }
 
@@ -107,6 +111,7 @@ public static class CandidateProfiles
                            join r in db.Resumes on p.ResumeId equals r.Id
                            where r.CandidateId == candidateId && r.Id == resumeId && p.Number == page
                            select p.Image).SingleOrDefaultAsync(ct) ?? throw MissingFile();
+        db.Audit.Target(candidateId, $"Sayfa {page}");
         return Results.File(image, "image/jpeg");
     }
 
@@ -114,6 +119,7 @@ public static class CandidateProfiles
     {
         var removed = await db.Resumes.Where(r => r.CandidateId == candidateId && r.Id == resumeId).ExecuteDeleteAsync(ct);
         if (removed == 0) throw MissingFile();
+        db.Audit.Target(candidateId);
         return Results.NoContent();
     }
 

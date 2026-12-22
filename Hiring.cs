@@ -28,15 +28,16 @@ public static class Hiring
     public static void Map(RouteGroupBuilder api)
     {
         var recruiting = api.MapGroup("").RequireAuthorization(Roles.Recruiting);
-        recruiting.MapPost("/jobs", CreateJob);
-        recruiting.MapPut("/jobs/{id:int}/status", SetJobStatus);
-        recruiting.MapPost("/applications", Apply);
-        recruiting.MapPut("/applications/{id:int}/stage", Move);
-        recruiting.MapPost("/applications/{id:int}/notes", AddNote);
-        recruiting.MapPost("/interviews", Schedule);
-        recruiting.MapPut("/interviews/{id:int}/assignment", Assign);
-        api.MapPost("/interviews/{id:int}/feedback", Feedback).RequireAuthorization(Roles.Interviewer);
-        api.MapPut("/interviews/{id:int}/status", SetInterviewStatus);
+        recruiting.MapPost("/jobs", CreateJob).Track("job.create");
+        recruiting.MapPut("/jobs/{id:int}/status", SetJobStatus).Track("job.status");
+        recruiting.MapPost("/applications", Apply).Track("application.create");
+        recruiting.MapPut("/applications/{id:int}/stage", Move).Track("application.stage");
+        recruiting.MapPost("/applications/{id:int}/notes", AddNote).Track("application.note");
+        recruiting.MapPost("/interviews", Schedule).Track("interview.create");
+        recruiting.MapPut("/interviews/{id:int}/assignment", Assign).Track("interview.assign");
+        api.MapPost("/interviews/{id:int}/feedback", Feedback).Track("interview.feedback")
+            .RequireAuthorization(Roles.Interviewer);
+        api.MapPut("/interviews/{id:int}/status", SetInterviewStatus).Track("interview.status");
     }
 
     private static async Task<IResult> CreateJob(NewJob input, HireDb db, CancellationToken ct)
@@ -55,14 +56,17 @@ public static class Hiring
 
         db.Jobs.Add(job);
         await db.SaveChangesAsync(ct);
+        db.Audit.Target(job.Id);
         return Results.Json(new { job.Id }, statusCode: 201);
     }
 
     private static async Task<IResult> SetJobStatus(int id, JobStatus input, HireDb db, CancellationToken ct)
     {
         var job = await db.Jobs.FindAsync([id], ct) ?? throw new ApiError(404, "İlan bulunamadı.");
+        var wasOpen = job.IsOpen;
         job.IsOpen = input.IsOpen ?? throw new ApiError(400, "İlan durumunu belirtin.");
         await db.SaveChangesAsync(ct);
+        db.Audit.Target(job.Id, wasOpen == job.IsOpen ? "Durum değişmedi" : job.IsOpen ? "Kapalı → Açık" : "Açık → Kapalı");
         return Results.Ok(new { job.Id });
     }
 
@@ -115,6 +119,7 @@ public static class Hiring
         await mail.Received(application.Id, ct);
         LogStage(db, application, null, application.Stage, now);
         await db.SaveChangesAsync(ct);
+        db.Audit.Target(application.Id, $"İlan #{job.Id} · Aday #{candidateId}");
         return Results.Json(new { application.Id, candidateId }, statusCode: 201);
     }
 
@@ -127,15 +132,21 @@ public static class Hiring
         if (application.Stage != input.ExpectedStage)
             throw new ApiError(409, "Başvuru aşaması değişti. Sayfayı yenileyin.");
         EnsureActive(application);
-        if (application.Stage == input.Stage) return Results.Ok(new { id });
+        if (application.Stage == input.Stage)
+        {
+            db.Audit.Target(id, "Aşama değişmedi");
+            return Results.Ok(new { id });
+        }
 
         var now = DateTimeOffset.UtcNow;
+        var summary = $"{Stages[application.Stage]} → {Stages[input.Stage]}";
         LogStage(db, application, application.Stage, input.Stage, now);
         application.Stage = input.Stage;
         if (IsTerminal(input.Stage))
         {
             var pending = await db.Interviews
                 .Where(i => i.ApplicationId == id && i.Status == "scheduled").ToListAsync(ct);
+            if (pending.Count > 0) summary += $" · {pending.Count} mülakat iptal edildi";
             foreach (var interview in pending)
             {
                 await mail.Close(interview.Id, reviewersOnly: false, cancel: true, ct);
@@ -144,6 +155,7 @@ public static class Hiring
             }
         }
         await db.SaveChangesAsync(ct);
+        db.Audit.Target(id, summary);
         return Results.Ok(new { id });
     }
 
@@ -152,6 +164,7 @@ public static class Hiring
         var application = await FindApplication(db, id, ct);
         var note = Log(db, application, "note", Field(input.Text, "Not", 1500), DateTimeOffset.UtcNow);
         await db.SaveChangesAsync(ct);
+        db.Audit.Target(application.Id, $"Not #{note.Id}");
         return Results.Json(new { note.Id }, statusCode: 201);
     }
 
@@ -181,6 +194,7 @@ public static class Hiring
         LogInterview(db, application, interview, now);
         await db.SaveChangesAsync(ct);
         await mail.Invite(interview, includeCandidate: true, ct);
+        db.Audit.Target(interview.Id, $"Başvuru #{application.Id} · {Reviewer(interview.InterviewerId)}");
         return Results.Json(new { interview.Id }, statusCode: 201);
     }
 
@@ -208,6 +222,8 @@ public static class Hiring
         }
     }
 
+    private static string Reviewer(int? id) => id.HasValue ? $"Görüşmeci #{id}" : "Dış görüşmeci";
+
     private static async Task<string> HostName(int userId, HireDb db, CancellationToken ct) =>
         await db.Accounts.Where(a => a.Id == userId && a.Active && a.Role == Roles.Interviewer)
             .Select(a => a.FullName).SingleOrDefaultAsync(ct)
@@ -219,7 +235,12 @@ public static class Hiring
         if (interview.Status != "scheduled")
             throw new ApiError(409, "Yalnızca planlanmış mülakatlara görüşmeci atanabilir.");
         var application = await FindApplication(db, interview.ApplicationId, ct);
-        if (interview.InterviewerId == input.InterviewerId) return Results.Ok(new { id });
+        var previous = interview.InterviewerId;
+        if (previous == input.InterviewerId)
+        {
+            db.Audit.Target(id, "Görüşmeci değişmedi");
+            return Results.Ok(new { id });
+        }
         interview.Interviewer = await HostName(input.InterviewerId, db, ct);
         interview.InterviewerId = input.InterviewerId;
         await CheckConflicts(db, interview, application, ct);
@@ -227,6 +248,7 @@ public static class Hiring
         await mail.Invite(interview, includeCandidate: false, ct);
         Log(db, application, "interview", $"Görüşmeci atandı · {interview.Interviewer}", DateTimeOffset.UtcNow);
         await db.SaveChangesAsync(ct);
+        db.Audit.Target(id, $"{Reviewer(previous)} → {Reviewer(interview.InterviewerId)}");
         return Results.Ok(new { id });
     }
 
@@ -252,6 +274,7 @@ public static class Hiring
         entry.AuthorId = principal.UserId();
         entry.InterviewId = id;
         await db.SaveChangesAsync(ct);
+        db.Audit.Target(interview.Id, $"Geri bildirim #{entry.Id}");
         return Results.Json(new { entry.Id }, statusCode: 201);
     }
 
@@ -272,6 +295,7 @@ public static class Hiring
         interview.Status = input.Status;
         LogInterview(db, application, interview, now);
         await db.SaveChangesAsync(ct);
+        db.Audit.Target(id, interview.Status == "completed" ? "Planlandı → Tamamlandı" : "Planlandı → İptal edildi");
         return Results.Ok(new { id });
     }
 

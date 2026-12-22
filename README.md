@@ -2,11 +2,11 @@
 
 [![HireTrack checks](https://github.com/gorkemdinler1/HireTrack/actions/workflows/checks.yml/badge.svg)](https://github.com/gorkemdinler1/HireTrack/actions/workflows/checks.yml)
 
-A Turkish-language applicant tracking system built with **C# · ASP.NET Core 10 · EF Core · PostgreSQL 17**. Personal accounts use JWT authentication, rotating refresh tokens and role-based authorization. Recruiters can shortlist candidates by skill, review PDF résumés, track applications on a Kanban board, schedule interviews, score completed interviews and compare candidates for a job. The analytics dashboard measures stage conversion and time to hire by department or source. Hangfire schedules email invitations and reminders through a PostgreSQL outbox.
+A Turkish-language applicant tracking system built with **C# · ASP.NET Core 10 · EF Core · PostgreSQL 17**. Personal accounts use JWT authentication, rotating refresh tokens and role-based authorization. Recruiters can shortlist candidates by skill, review PDF résumés, track applications on a Kanban board, schedule interviews, score completed interviews and compare candidates for a job. The analytics dashboard measures stage conversion and time to hire by department or source. Hangfire schedules email invitations and reminders through a PostgreSQL outbox. Administrators can trace actions from the audit history to structured Serilog events in Grafana Loki.
 
 ![Dashboard showing applications over time, the interview agenda and open positions](overview.png)
 
-[Analytics](analytics.png) · [Email delivery](notifications.png) · [Comparison](comparison.png) · [Interview evaluation](evaluation.png) · [Mobile preview](mobile.png) · [API and integration checks](tests/Program.cs) · [Browser checks](tests/browser.py)
+[Audit history](audit.png) · [Analytics](analytics.png) · [Email delivery](notifications.png) · [Comparison](comparison.png) · [Interview evaluation](evaluation.png) · [Mobile preview](mobile.png) · [API and integration checks](tests/Program.cs) · [Browser checks](tests/browser.py)
 
 ## Run locally
 
@@ -33,7 +33,7 @@ In **Kullanıcılar → Kullanıcı ekle**, create an HR account and an Intervie
 
 | Role | Permissions |
 | --- | --- |
-| Admin | Manage recruiting and accounts, assign roles, reset another user's password, activate or deactivate accounts. |
+| Admin | Read the audit history, manage recruiting and accounts, assign roles, reset another user's password, activate or deactivate accounts. |
 | HR | Manage jobs, candidates, applications, notes and scheduling. View feedback, compare applicants and record external interview results. |
 | Interviewer | See only assigned, non-cancelled interviews and the linked application, role and limited candidate profile. Record feedback, complete a started interview and evaluate it. |
 
@@ -47,6 +47,30 @@ All three roles can change their own password. Admins cannot disable or demote t
 - Sessions last at most seven days from login. Each successful refresh consumes a single-use token and issues a replacement. Reuse of a spent token revokes its session family. Independent device sessions stay active. PostgreSQL stores refresh digests and ASP.NET Core Identity password hashes.
 - The browser receives `hiretrack.access` and `hiretrack.refresh` in HttpOnly, SameSite=Strict cookies scoped to `/api` and `/api/session`. HTTPS requests also set Secure. A 401 triggers one coordinated refresh and retry. The browser never needs to read either token.
 - The single-instance demo generates a random signing key on startup. A restart requires a refresh. For a stable key, set `HireTrack__JwtKey` to 64 random hex characters from `openssl rand -hex 32` before starting the service.
+
+## Audit history and diagnostics
+
+Sign in as **Admin** and open **Kullanıcılar → İşlem geçmişi**. Select a row to see the action, actor and role at the time of the event, target ID, result, timestamp and trace ID. For a stage change the summary includes both stages. Filter by category, account, result, date range in Türkiye time or a trace ID. Older installations start recording on upgrade and keep their existing application timelines.
+
+![Admin history viewer showing account activity, CV access and background delivery](audit.png)
+
+- **Scope.** The history covers sessions, accounts, recruiting changes, interviews, assessments, CV access, skills, reports and mail operations. Background deliveries use a system actor and share a trace across attempts for a given notification. Ordinary workspace reads and successful history pagination appear only in the operational logs. Denied attempts to open the history appear in the audit trail.
+- **Consistency.** A write, its outbox changes and its audit row commit together. A failed audit insert rolls back the write. For rejected or rolled-back requests, a separate short-lived database context attempts to record the outcome. If PostgreSQL is unavailable, Serilog records the failure. Protected reads such as a CV download are logged before sending the response.
+- **Storage.** A PostgreSQL trigger rejects updates, deletes and truncation of the audit table. Schema owners can change the trigger. There is no automatic audit purge. Restrict administrative access, separate migration privileges and establish a retention and archival policy before using real data.
+- **Errors.** The global ASP.NET Core exception handler and status code pages return Turkish Problem Details. Copy the server-generated `X-Trace-Id` response header or the matching `traceId` in the error body into the history filter. Unhandled errors expose a generic message. The browser surfaces the trace ID on server errors.
+- **Privacy.** Audit entries use identifiers and predefined summaries. Serilog records route templates, action, status, duration, exception type and trace ID. The logging pipeline excludes request bodies, query strings, authentication cookies, tokens, SQL, raw exceptions, note text and CV contents.
+
+### Find an event in Loki
+
+Compose sends structured JSON to stdout and to a local Grafana Loki instance. Move an application to another stage and run the following command. Replace `application.stage` with the trace ID from the history to narrow the result to a single request.
+
+```bash
+curl -fsSG http://127.0.0.1:3100/loki/api/v1/query_range \
+  --data-urlencode 'query={app="hiretrack"} |= "application.stage"' \
+  --data-urlencode 'limit=10'
+```
+
+[Loki configuration](loki.yaml) sets a seven-day retention period for operational logs in the `hire-logs` volume. Delivery is buffered and best effort. The local service uses no authentication and publishes port 3100 only on loopback. Keep it private and protect any remote deployment with TLS and access controls. Outside Compose, set `Logging__LokiUrl` to the Loki base URL to enable forwarding. With no URL, Serilog writes to stdout only.
 
 ## Try the workflow
 
@@ -155,6 +179,9 @@ Open **Karşılaştır** as Admin or HR. A fresh demo starts with three .NET app
 | File | Responsibility |
 | --- | --- |
 | [Program.cs](Program.cs) | HTTP pipeline, transactions and database startup |
+| [AuditTrail.cs](AuditTrail.cs) and [AuditHistory.cs](AuditHistory.cs) | Operation metadata, transaction-aware event recording and filtered admin queries |
+| [OperationalLogs.cs](OperationalLogs.cs) | Server trace IDs, structured HTTP events and field selection for both Serilog destinations |
+| [ApiExceptionHandler.cs](ApiExceptionHandler.cs) | Central exception mapping and safe Problem Details |
 | [HireDb.cs](HireDb.cs) | EF Core entities, relationships and constraints |
 | [MailOutbox.cs](MailOutbox.cs) | Recipient selection, scheduling rules, history and manual retry |
 | [MailJobs.cs](MailJobs.cs) | Hangfire workers, recovery and MailKit SMTP delivery |
@@ -172,7 +199,7 @@ Open **Karşılaştır** as Admin or HR. A fresh demo starts with three .NET app
 
 ## API
 
-Include `X-HireTrack: 1` on every write, including login. Use JSON for request bodies except for the multipart CV upload. Preserve both cookies in a cookie jar. Business errors return a Turkish `detail` message.
+Include `X-HireTrack: 1` on every write, including login. Use JSON for request bodies except for the multipart CV upload. Preserve both cookies in a cookie jar. API errors use `application/problem+json` with `status`, `title`, `detail` and `traceId`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -197,6 +224,7 @@ Include `X-HireTrack: 1` on every write, including login. Use JSON for request b
 | POST | `/api/interviews/{id}/feedback` | Submit feedback text as the assigned Interviewer |
 | PUT | `/api/interviews/{id}/status` | Complete or cancel an interview |
 | PUT | `/api/interviews/{id}/evaluation` | Create or revise an assessment for a completed interview |
+| GET | `/api/audit` | Admin only. Filter by `category`, `actorId`, `outcome` (success, denied, failed), `traceId`, inclusive `from` and `to` dates. Pass the previous `nextBefore` as `before` for older entries. Default `limit` is 25, maximum 100. |
 | GET | `/api/analytics` | Read aggregate results as Admin or HR. Optional inclusive `from` and `to` dates in `YYYY-MM-DD` format and an exact `department` name. Example query `?from=2026-12-01&to=2026-12-22&department=Tasarım` |
 | GET | `/api/notifications` | Read mode and latest 250 entries as Admin or HR. Optionally filter by `?applicationId=30` |
 | POST | `/api/notifications/{id}/retry` | Retry a failed message in the same mode as Admin or HR |
@@ -227,7 +255,7 @@ New skill ratings must match a profile tag. Earlier ratings survive profile tag 
 
 ## Verification and scope
 
-GitHub Actions builds the Docker image and starts disposable PostgreSQL and Mailpit services for every run. To reproduce the checks locally, use a **fresh demo database and empty Mailpit inbox** in sandbox mode with the credentials exported above, .NET 10 SDK and Python 3.12. Both suites create records and require sandbox mode.
+GitHub Actions builds the Docker image and starts disposable PostgreSQL, Mailpit and Loki services for every run. To reproduce the checks locally, use a **fresh demo database and empty Mailpit inbox** in sandbox mode with the credentials exported above, .NET 10 SDK and Python 3.12. Both suites create records and require sandbox mode.
 
 ```bash
 python -m pip install playwright
@@ -235,6 +263,8 @@ python -m playwright install chromium
 python tests/browser.py
 dotnet run --project tests/Checks.csproj -c Release
 ```
+
+The [audit checks](tests/AuditChecks.cs) verify role restrictions, session attribution, redaction, trace correlation, malformed JSON, rejected updates and cursor pagination. Playwright also matches a denied request to its record in the admin viewer and in Loki, and checks that a private query marker never reaches the log.
 
 The [C# access checks](tests/AccessChecks.cs) cover refresh rotation, replay, revocation, role restrictions, feedback and private fields. The recruiting suite checks simultaneous stage changes and scheduling conflicts. The [profile checks](tests/ProfileChecks.cs) verify tag limits, PDF validation, download integrity, access restrictions and document replacement. The [evaluation checks](tests/EvaluationChecks.cs) test authorship, competing edits, skill changes, multiple rounds, missing ratings and job boundaries. The [mail checks](tests/MailChecks.cs) exercise scheduled delivery, notification access, reassignment and cancellation. The [analytics checks](tests/AnalyticsChecks.cs) cover authorization, date windows, skipped and revisited stages, multiple applications per person and empty cohorts. Playwright verifies dashboard filters, keyboard navigation, sorting and the exported CSV. It inspects actual Mailpit messages and matching calendar event IDs. It also exercises all three roles, automatic refresh, mobile layouts, drag-and-drop, a generated two-page CV, filters, assessment editing and comparison.
 

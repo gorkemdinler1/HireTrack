@@ -121,8 +121,8 @@ public sealed class MailOutbox(HireDb db, MailSettings settings, MailScheduler s
 
     public static void Map(RouteGroupBuilder api, RouteGroupBuilder commands)
     {
-        api.MapGet("/notifications", List).RequireAuthorization(Roles.Recruiting);
-        commands.MapPost("/notifications/{id:int}/retry", Retry).RequireAuthorization(Roles.Recruiting);
+        api.MapGet("/notifications", List).Track("mail.list").RequireAuthorization(Roles.Recruiting);
+        commands.MapPost("/notifications/{id:int}/retry", Retry).Track("mail.retry").RequireAuthorization(Roles.Recruiting);
     }
 
     private static async Task<IResult> List(int? applicationId, HireDb db, MailSettings settings, CancellationToken ct)
@@ -147,6 +147,7 @@ public sealed class MailOutbox(HireDb db, MailSettings settings, MailScheduler s
         notice.Detail = null;
         notice.ReadyAt = DateTimeOffset.UtcNow;
         outbox.queued.Add(notice);
+        db.Audit.Target(notice.Id, "Başarısız → Bekliyor");
         return Results.Ok(new { notice.Id });
     }
 }

@@ -37,10 +37,10 @@ public static class Accounts
     {
         api.MapGet("/users", async (HireDb db, CancellationToken ct) => await db.Accounts.OrderBy(a => a.Id)
             .Select(a => new { a.Id, a.Username, a.FullName, a.Role, a.Active, a.Email }).ToListAsync(ct))
-            .RequireAuthorization(Roles.Admin);
-        commands.MapPost("/users", Create).RequireAuthorization(Roles.Admin);
-        commands.MapPut("/users/{id:int}", Edit).RequireAuthorization(Roles.Admin);
-        commands.MapPut("/session/password", Change).RequireRateLimiting("login");
+            .Track("account.list").RequireAuthorization(Roles.Admin);
+        commands.MapPost("/users", Create).Track("account.create").RequireAuthorization(Roles.Admin);
+        commands.MapPut("/users/{id:int}", Edit).Track("account.edit").RequireAuthorization(Roles.Admin);
+        commands.MapPut("/session/password", Change).Track("account.password").RequireRateLimiting("login");
     }
 
     public static async Task Bootstrap(HireDb db, Passwords passwords, IConfiguration config)
@@ -86,6 +86,7 @@ public static class Accounts
         passwords.Set(account, input.Password);
         db.Accounts.Add(account);
         await db.SaveChangesAsync(ct);
+        db.Audit.Target(account.Id, $"Rol · {account.Role}");
         return Results.Json(new { account.Id }, statusCode: 201);
     }
 
@@ -101,9 +102,22 @@ public static class Accounts
         account.Email = ReviewerEmail(account.Role, input.Email);
         account.Active = input.Active ?? throw new ApiError(400, "Hesap durumunu seçin.");
         if (!string.IsNullOrEmpty(input.Password)) passwords.Set(account, input.Password);
+
+        // Record only controlled states and field names, never the edited values.
+        var changes = new List<string>();
+        var edit = db.Entry(account);
+        if (edit.Property(a => a.Role).IsModified)
+            changes.Add($"{edit.Property(a => a.Role).OriginalValue} → {account.Role}");
+        if (edit.Property(a => a.Active).IsModified)
+            changes.Add(account.Active ? "Hesap etkinleştirildi" : "Hesap devre dışı bırakıldı");
+        if (edit.Property(a => a.FullName).IsModified) changes.Add("Ad soyad değişti");
+        if (edit.Property(a => a.Email).IsModified) changes.Add("E-posta değişti");
+        if (edit.Property(a => a.PasswordHash).IsModified) changes.Add("Parola sıfırlandı");
         await db.SaveChangesAsync(ct);
         if (oldAddress != (account.Active ? account.Email : null)) await mail.ReviewerChanged(id, ct);
         await RevokeAll(id, db, ct);
+        changes.Add("Oturumlar sonlandırıldı");
+        db.Audit.Target(account.Id, string.Join(" · ", changes));
         return Results.Ok(new { id });
     }
 
@@ -119,6 +133,7 @@ public static class Accounts
         await db.SaveChangesAsync(ct);
         await RevokeAll(account.Id, db, ct);
         WorkspaceAccess.ClearCookies(ctx);
+        db.Audit.Target(account.Id, "Oturumlar sonlandırıldı");
         return Results.NoContent();
     }
 

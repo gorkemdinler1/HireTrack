@@ -90,6 +90,7 @@ public sealed class MailJobs(HireDb db, MailSettings settings, MailScheduler sch
             return;
         }
 
+        using var scope = logger.BeginScope(new Dictionary<string, object> { ["TraceId"] = notice.MessageId.ToString("N") });
         var meeting = notice.InterviewId is int key ? await db.Interviews.FindAsync([key], ct) : null;
         var skip = await SkipReason(notice, meeting, ct);
         if (skip != null)
@@ -97,8 +98,24 @@ public sealed class MailJobs(HireDb db, MailSettings settings, MailScheduler sch
         else
             await Send(notice, meeting, ct);
 
+        db.AuditEvents.Add(new AuditEvent
+        {
+            Action = notice.Status == "skipped" ? "mail.skip" : "mail.deliver",
+            Category = "mail", TargetId = notice.Id, Role = "System",
+            TraceId = notice.MessageId.ToString("N"),
+            Outcome = notice.Status is "pending" or "failed" ? "failed" : "success",
+            Summary = notice.Status switch
+            {
+                "sent" => $"Gönderildi · Deneme {notice.Attempts}",
+                "skipped" => "Gönderim atlandı",
+                "pending" => $"Yeniden denenecek · Deneme {notice.Attempts}",
+                _ => $"Gönderilemedi · Deneme {notice.Attempts}"
+            }
+        });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        logger.LogInformation("Mail job {NoticeId} {DeliveryStatus} on attempt {Attempt}",
+            id, notice.Status, notice.Attempts);
         if (notice.Status == "pending") scheduler.Schedule(id, notice.ReadyAt);
     }
 

@@ -12,8 +12,8 @@ public static class Evaluations
 
     public static void Map(RouteGroupBuilder api, RouteGroupBuilder commands)
     {
-        commands.MapPut("/interviews/{id:int}/evaluation", Save);
-        api.MapGet("/comparisons", Compare).RequireAuthorization(Roles.Recruiting);
+        commands.MapPut("/interviews/{id:int}/evaluation", Save).Track("interview.evaluate");
+        api.MapGet("/comparisons", Compare).Track("report.compare").RequireAuthorization(Roles.Recruiting);
     }
 
     private static async Task<IResult> Save(int id, Assessment input, ClaimsPrincipal principal, HireDb db,
@@ -63,6 +63,7 @@ public static class Evaluations
         entry.AuthorId = actor;
         entry.InterviewId = id;
         await db.SaveChangesAsync(ct);
+        db.Audit.Target(id, $"Değerlendirme {action} · Sürüm {record.Revision}");
         return Results.Ok(record);
     }
 
@@ -109,6 +110,7 @@ public static class Evaluations
         var rounds = rows.ToLookup(row => row.ApplicationId, row => row.Evaluation);
         var applications = selected.Select(id => Summary(id, rounds[id].ToArray())).ToArray();
         await tx.CommitAsync(ct);
+        db.Audit.Target(jobs[0], $"{applications.Length} başvuru karşılaştırıldı");
         return Results.Ok(new { jobId = jobs[0], applications });
     }
 

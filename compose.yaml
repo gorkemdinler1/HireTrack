@@ -22,6 +22,15 @@ services:
     ports:
       - "127.0.0.1:8025:8025"
 
+  loki:
+    image: grafana/loki:3.7.0
+    command: ["-config.file=/etc/loki/hiretrack.yaml"]
+    volumes:
+      - ./loki.yaml:/etc/loki/hiretrack.yaml:ro
+      - hire-logs:/loki
+    ports:
+      - "127.0.0.1:3100:3100"
+
   web:
     build: .
     depends_on:
@@ -33,6 +42,7 @@ services:
       ConnectionStrings__Hire: 'Host=postgres;Database=hiretrack;Username=hiretrack;Password="${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"'
       HireTrack__AdminPassword: ${HireTrack__AdminPassword:?Set HireTrack__AdminPassword to 12-128 characters for initial admin setup}
       HireTrack__Demo: "${HireTrack__Demo:-true}"
+      Logging__LokiUrl: http://loki:3100
       Mail__Mode: "${Mail__Mode:-sandbox}"
       Mail__SandboxHost: mailpit
       Mail__Host: "${Mail__Host:-}"
@@ -59,3 +69,4 @@ services:
 
 volumes:
   hire-data:
+  hire-logs:
