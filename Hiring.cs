@@ -1,0 +1,266 @@
+using System.Net.Mail;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+
+namespace HireTrack;
+
+public static class Hiring
+{
+    public sealed record NewJob(string? Title, string? Department, string? Location, string? Mode, string? Description);
+    public sealed record JobStatus(bool? IsOpen);
+    public sealed record NewApplication(int JobId, int? CandidateId, string? Name, string? Email,
+        string? Phone, string? CurrentRole, string? Source);
+    public sealed record MoveApplication(string? Stage, string? ExpectedStage);
+    public sealed record NewNote(string? Text);
+    public sealed record NewInterview(int ApplicationId, JsonElement StartsAt, int Minutes,
+        string? Interviewer, string? Location);
+    public sealed record InterviewStatus(string? Status);
+
+    private const int MaxMinutes = 180;
+
+    private static readonly Dictionary<string, string> Stages = new()
+    {
+        ["applied"] = "Başvuru", ["screening"] = "Ön görüşme", ["interview"] = "Mülakat",
+        ["offer"] = "Teklif", ["hired"] = "İşe alındı", ["rejected"] = "Reddedildi"
+    };
+
+    public static void Map(RouteGroupBuilder api)
+    {
+        api.MapPost("/jobs", CreateJob);
+        api.MapPut("/jobs/{id:int}/status", SetJobStatus);
+        api.MapPost("/applications", Apply);
+        api.MapPut("/applications/{id:int}/stage", Move);
+        api.MapPost("/applications/{id:int}/notes", AddNote);
+        api.MapPost("/interviews", Schedule);
+        api.MapPut("/interviews/{id:int}/status", SetInterviewStatus);
+    }
+
+    private static async Task<IResult> CreateJob(NewJob input, HireDb db, CancellationToken ct)
+    {
+        var job = new Job
+        {
+            Title = Field(input.Title, "Pozisyon"),
+            Department = Field(input.Department, "Departman"),
+            Location = Field(input.Location, "Konum"),
+            Mode = Field(input.Mode, "Çalışma biçimi"),
+            Description = Field(input.Description, "İlan açıklaması", 3000, optional: true),
+            IsOpen = true, CreatedAt = DateTimeOffset.UtcNow
+        };
+        if (job.Mode is not ("Hibrit" or "Uzaktan" or "Ofis"))
+            throw new ApiError(400, "Çalışma biçimi olarak Hibrit, Uzaktan veya Ofis seçin.");
+
+        db.Jobs.Add(job);
+        await db.SaveChangesAsync(ct);
+        return Results.Json(new { job.Id }, statusCode: 201);
+    }
+
+    private static async Task<IResult> SetJobStatus(int id, JobStatus input, HireDb db, CancellationToken ct)
+    {
+        var job = await db.Jobs.FindAsync([id], ct) ?? throw new ApiError(404, "İlan bulunamadı.");
+        job.IsOpen = input.IsOpen ?? throw new ApiError(400, "İlan durumunu belirtin.");
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { job.Id });
+    }
+
+    private static async Task<IResult> Apply(NewApplication input, HireDb db, CancellationToken ct)
+    {
+        var job = await db.Jobs.FindAsync([input.JobId], ct) ?? throw new ApiError(404, "İlan bulunamadı.");
+        if (!job.IsOpen) throw new ApiError(409, "Bu ilan yeni başvurulara kapalı.");
+
+        var now = DateTimeOffset.UtcNow;
+        int candidateId;
+        if (input.CandidateId is int existingId)
+        {
+            if (new[] { input.Name, input.Email, input.Phone, input.CurrentRole, input.Source }
+                .Any(x => !string.IsNullOrWhiteSpace(x)))
+                throw new ApiError(400, "Kayıtlı aday için yeni profil bilgisi göndermeyin.");
+            if (!await db.Candidates.AnyAsync(c => c.Id == existingId, ct))
+                throw new ApiError(404, "Aday bulunamadı.");
+            if (await db.Applications.AnyAsync(a => a.CandidateId == existingId && a.JobId == job.Id, ct))
+                throw new ApiError(409, "Bu adayın seçilen ilana zaten bir başvurusu var.");
+            candidateId = existingId;
+        }
+        else
+        {
+            var email = Field(input.Email, "E-posta", 254).ToLowerInvariant();
+            if (!MailAddress.TryCreate(email, out var parsed) || parsed.Address != email ||
+                !parsed.Host.Contains('.') || parsed.Host.EndsWith('.') || email.Any(char.IsWhiteSpace))
+                throw new ApiError(400, "Geçerli bir e-posta adresi girin.");
+            if (await db.Candidates.AnyAsync(c => c.Email == email, ct))
+                throw new ApiError(409, "Bu e-posta adresi kayıtlı. Kayıtlı aday listesinden seçim yapın.");
+
+            var candidate = new Candidate
+            {
+                Name = Field(input.Name, "Ad soyad"), Email = email,
+                Phone = Field(input.Phone, "Telefon", optional: true),
+                CurrentRole = Field(input.CurrentRole, "Mevcut pozisyon", optional: true),
+                Source = Field(input.Source, "Kaynak", optional: true),
+                CreatedAt = now
+            };
+            db.Candidates.Add(candidate);
+            await db.SaveChangesAsync(ct);
+            candidateId = candidate.Id;
+        }
+
+        // The request transaction commits the profile, application and first activity together.
+        var application = new Application
+        {
+            CandidateId = candidateId, JobId = job.Id, Stage = "applied", CreatedAt = now, UpdatedAt = now
+        };
+        db.Applications.Add(application);
+        await db.SaveChangesAsync(ct);
+        Log(db, application, "applied", "Başvuru oluşturuldu.", now);
+        await db.SaveChangesAsync(ct);
+        return Results.Json(new { application.Id, candidateId }, statusCode: 201);
+    }
+
+    private static async Task<IResult> Move(int id, MoveApplication input, HireDb db, CancellationToken ct)
+    {
+        var application = await FindApplication(db, id, ct);
+        if (input.Stage is null || input.ExpectedStage is null ||
+            !Stages.ContainsKey(input.Stage) || !Stages.ContainsKey(input.ExpectedStage))
+            throw new ApiError(400, "Mevcut ve yeni başvuru aşamalarını belirtin.");
+        if (application.Stage != input.ExpectedStage)
+            throw new ApiError(409, "Başvuru aşaması değişti. Sayfayı yenileyin.");
+        EnsureActive(application);
+        if (application.Stage == input.Stage) return Results.Ok(new { id });
+
+        var now = DateTimeOffset.UtcNow;
+        Log(db, application, "stage", $"{Stages[application.Stage]} → {Stages[input.Stage]}", now);
+        application.Stage = input.Stage;
+        if (IsTerminal(input.Stage))
+        {
+            var pending = await db.Interviews
+                .Where(i => i.ApplicationId == id && i.Status == "scheduled").ToListAsync(ct);
+            foreach (var interview in pending)
+            {
+                interview.Status = "cancelled";
+                LogInterview(db, application, interview, now);
+            }
+        }
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { id });
+    }
+
+    private static async Task<IResult> AddNote(int id, NewNote input, HireDb db, CancellationToken ct)
+    {
+        var application = await FindApplication(db, id, ct);
+        var note = Log(db, application, "note", Field(input.Text, "Not", 1500), DateTimeOffset.UtcNow);
+        await db.SaveChangesAsync(ct);
+        return Results.Json(new { note.Id }, statusCode: 201);
+    }
+
+    private static async Task<IResult> Schedule(NewInterview input, HireDb db, CancellationToken ct)
+    {
+        var application = await FindApplication(db, input.ApplicationId, ct);
+        EnsureActive(application);
+        var now = DateTimeOffset.UtcNow;
+        var startsAt = ReadInstant(input.StartsAt);
+        if (startsAt <= now) throw new ApiError(400, "Gelecekteki bir tarih ve saat seçin.");
+        if (input.Minutes is < 15 or > MaxMinutes)
+            throw new ApiError(400, "Mülakat süresi 15 ile 180 dakika arasında olmalı.");
+        var interview = new Interview
+        {
+            ApplicationId = application.Id, StartsAt = startsAt, Minutes = input.Minutes,
+            Interviewer = Field(input.Interviewer, "Görüşmeci"),
+            Location = Field(input.Location, "Görüşme yeri"),
+            Status = "scheduled", CreatedAt = now
+        };
+
+        // Adjacent slots are allowed. Bound the search using the maximum length of any interview.
+        var earliest = startsAt.AddMinutes(-MaxMinutes);
+        var end = startsAt.AddMinutes(interview.Minutes);
+        var slots = await (from other in db.Interviews
+                           join app in db.Applications on other.ApplicationId equals app.Id
+                           where other.Status == "scheduled" && other.StartsAt > earliest && other.StartsAt < end
+                           select new { other.StartsAt, other.Minutes, other.Interviewer, app.CandidateId })
+                           .ToListAsync(ct);
+        var interviewer = NameKey(interview.Interviewer);
+        foreach (var slot in slots)
+        {
+            if (slot.StartsAt.AddMinutes(slot.Minutes) <= startsAt) continue;
+            if (slot.CandidateId == application.CandidateId)
+                throw new ApiError(409, "Adayın bu saat aralığında başka bir mülakatı var.");
+            if (NameKey(slot.Interviewer) == interviewer)
+                throw new ApiError(409, "Görüşmecinin bu saat aralığında başka bir mülakatı var.");
+        }
+
+        db.Interviews.Add(interview);
+        LogInterview(db, application, interview, now);
+        await db.SaveChangesAsync(ct);
+        return Results.Json(new { interview.Id }, statusCode: 201);
+    }
+
+    private static async Task<IResult> SetInterviewStatus(int id, InterviewStatus input, HireDb db, CancellationToken ct)
+    {
+        if (input.Status is not ("completed" or "cancelled"))
+            throw new ApiError(400, "Geçerli bir mülakat durumu seçin.");
+        var interview = await db.Interviews.FindAsync([id], ct) ?? throw new ApiError(404, "Mülakat bulunamadı.");
+        if (interview.Status != "scheduled") throw new ApiError(409, "Bu mülakat daha önce sonuçlandırıldı.");
+        var now = DateTimeOffset.UtcNow;
+        if (input.Status == "completed" && interview.StartsAt > now)
+            throw new ApiError(409, "Henüz başlamamış bir mülakat tamamlanamaz.");
+
+        var application = await FindApplication(db, interview.ApplicationId, ct);
+        interview.Status = input.Status;
+        LogInterview(db, application, interview, now);
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { id });
+    }
+
+    private static async Task<Application> FindApplication(HireDb db, int id, CancellationToken ct) =>
+        await db.Applications.FindAsync([id], ct) ?? throw new ApiError(404, "Başvuru bulunamadı.");
+
+    private static bool IsTerminal(string stage) => stage is "hired" or "rejected";
+
+    private static void EnsureActive(Application application)
+    {
+        if (IsTerminal(application.Stage))
+            throw new ApiError(409, "Bu başvurunun işe alım süreci sonuçlandı.");
+    }
+
+    private static Activity Log(HireDb db, Application application, string kind, string text, DateTimeOffset now)
+    {
+        application.UpdatedAt = now;
+        var activity = new Activity { ApplicationId = application.Id, Kind = kind, Text = text, CreatedAt = now };
+        db.Activities.Add(activity);
+        return activity;
+    }
+
+    private static void LogInterview(HireDb db, Application application, Interview interview, DateTimeOffset now)
+    {
+        var description = interview.Status switch
+        {
+            "completed" => "Mülakat tamamlandı",
+            "cancelled" => "Mülakat iptal edildi",
+            _ => "Mülakat planlandı"
+        };
+        var local = interview.StartsAt.ToOffset(TimeSpan.FromHours(3));
+        Log(db, application, "interview", $"{description} · {local:dd.MM.yyyy HH:mm} · {interview.Interviewer}", now);
+    }
+
+    private static DateTimeOffset ReadInstant(JsonElement value)
+    {
+        // Reject ambiguous wall-clock values instead of inheriting the web server's time zone.
+        if (value.ValueKind != JsonValueKind.String || !value.TryGetDateTimeOffset(out var timestamp) ||
+            value.GetString() is not { } raw || !raw.Contains('T') ||
+            !(raw.EndsWith('Z') || (raw.Length >= 6 && raw[^6] is '+' or '-' && raw[^3] == ':')) ||
+            timestamp >= DateTimeOffset.MaxValue.AddHours(-3))
+            throw new ApiError(400, "Saat dilimi içeren geçerli bir mülakat zamanı seçin.");
+        return timestamp.ToUniversalTime();
+    }
+
+    private static string Field(string? value, string title, int limit = 100, bool optional = false)
+    {
+        var text = value?.Trim() ?? "";
+        if (!optional && text.Length == 0) throw new ApiError(400, $"{title} alanını doldurun.");
+        if (text.Length > limit || text.Contains('\0'))
+            throw new ApiError(400, $"{title} alanı en fazla {limit} karakter olabilir.");
+        return text;
+    }
+
+    // Match both Turkish and ASCII spellings of uppercase i, regardless of the host's locale.
+    private static string NameKey(string name) =>
+        string.Join(' ', name.Normalize().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .Replace('İ', 'I').Replace('ı', 'I').ToUpperInvariant();
+}

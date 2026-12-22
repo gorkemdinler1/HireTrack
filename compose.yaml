@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: hiretrack
+      POSTGRES_USER: hiretrack
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - hire-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "hiretrack", "-d", "hiretrack"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  web:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Hire: 'Host=postgres;Database=hiretrack;Username=hiretrack;Password="${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"'
+      HireTrack__Password: ${HireTrack__Password:?Set HireTrack__Password to at least 12 characters}
+      HireTrack__Demo: "${HireTrack__Demo:-true}"
+    ports:
+      - "127.0.0.1:5080:8080"
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8080
+          printf 'GET /health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
+          read -r protocol status rest <&3
+          test "$$status" = 200
+      interval: 4s
+      timeout: 3s
+      retries: 25
+
+volumes:
+  hire-data:
